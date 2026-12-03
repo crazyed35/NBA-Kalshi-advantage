@@ -1,0 +1,17 @@
+# Render Blueprint: free web service. In Render: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: nba-kalshi-edge
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: REFRESH_SECONDS
+        value: "60"
+      - key: CACHE_DIR
+        value: /tmp/nba-cache

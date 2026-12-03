@@ -65,6 +65,11 @@ async def refresh():
     return {"status": "refreshing"}
 
 
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "board_ready": _state["board"] is not None}
+
+
 @app.get("/")
 async def index():
     return FileResponse(os.path.join(STATIC, "index.html"))

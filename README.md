@@ -21,6 +21,20 @@ The server rebuilds the board every 60 s (`REFRESH_SECONDS`) and always serves t
 Outbound hosts it needs: `api.elections.kalshi.com`, `site.api.espn.com`, `site.web.api.espn.com`,
 `api.pbpstats.com`.
 
+## Host it free on Render
+
+`render.yaml` sets up a free Render web service:
+
+1. On render.com, choose **New → Blueprint** and pick this repo.
+2. Click **Apply**.
+
+It uses about 180 MB of the free plan's 512 MB. The free plan sleeps after 15 minutes without visitors. The
+first visit after that takes about a minute: Render wakes the service, then the board rebuilds. Last season's box
+scores ship in `data/history_2026.json.gz`; this season's are downloaded at startup (about 15 s).
+
+To refresh the bundled season file after a season ends: `python -c "import asyncio;from app import history as H;
+H.save_bundled(2027, asyncio.run(H.season_games(season=2027)))"`, then add 2027 to `SEASON_WINDOWS` with its end date.
+
 ## How the numbers are made
 
 | Piece | Method | Where |

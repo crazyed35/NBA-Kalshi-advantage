@@ -17,9 +17,9 @@ def client() -> httpx.AsyncClient:
     return _client
 
 
-async def get_json(url: str, params: dict | None = None, ttl: float = 60) -> Any:
+async def get_json(url: str, params: dict | None = None, ttl: float = 60, store: bool = True) -> Any:
     key = url + "?" + "&".join(f"{k}={v}" for k, v in sorted((params or {}).items()))
-    hit = cache.get(key, ttl)
+    hit = cache.get(key, ttl) if store else None
     if hit is not None:
         return hit
     async with _sem:
@@ -30,7 +30,8 @@ async def get_json(url: str, params: dict | None = None, ttl: float = 60) -> Any
                     raise httpx.HTTPStatusError("retryable", request=r.request, response=r)
                 r.raise_for_status()
                 data = r.json()
-                cache.put(key, data)
+                if store:
+                    cache.put(key, data, size=len(r.content))
                 return data
             except (httpx.HTTPError, ValueError):
                 if attempt == 2:

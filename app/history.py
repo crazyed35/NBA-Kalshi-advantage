@@ -6,9 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-from dataclasses import dataclass, field
+import gzip
+import json
+import os
+from dataclasses import asdict, dataclass, field
 from typing import Optional
 
+from . import cache
 from .config import ESPN_SITE
 from .http import get_json
 
@@ -82,11 +86,61 @@ def _i(s) -> int:
         return 0
 
 
+# Finished games never change, so each one is parsed once: kept in memory as compact objects, cached on disk as
+# a small JSON record (not the ~300 KB raw ESPN summary), and complete past seasons ship in data/.
+_parsed: dict[str, HistGame] = {}
+DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
+
+
+def _to_dict(g: HistGame) -> dict:
+    d = asdict(g)
+    d["date"] = g.date.isoformat()
+    return d
+
+
+def _from_dict(d: dict) -> HistGame:
+    d = dict(d)
+    d["date"] = dt.date.fromisoformat(d["date"])
+    d["players"] = [PlayerLine(**p) for p in d["players"]]
+    return HistGame(**d)
+
+
+def _load_bundled(season: int) -> None:
+    path = os.path.join(DATA_DIR, f"history_{season}.json.gz")
+    if os.path.exists(path):
+        with gzip.open(path, "rt") as fh:
+            for d in json.load(fh):
+                _parsed.setdefault(d["id"], _from_dict(d))
+
+
+def save_bundled(season: int, games: list[HistGame]) -> str:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    path = os.path.join(DATA_DIR, f"history_{season}.json.gz")
+    with gzip.open(path, "wt") as fh:
+        json.dump([_to_dict(g) for g in games], fh, separators=(",", ":"))
+    return path
+
+
 async def _game(event_id: str) -> Optional[HistGame]:
+    if event_id in _parsed:
+        return _parsed[event_id]
+    key = f"hist-game:{event_id}"
+    hit = cache.get(key, LONG)
+    if hit is not None:
+        g = _parsed[event_id] = _from_dict(hit)
+        return g
     try:
-        d = await get_json(f"{ESPN_SITE}/summary", {"event": event_id}, ttl=LONG)
+        d = await get_json(f"{ESPN_SITE}/summary", {"event": event_id}, store=False)
     except Exception:
         return None
+    g = _parse(event_id, d)
+    if g is not None:
+        _parsed[event_id] = g
+        cache.put(key, _to_dict(g), size=10**9)
+    return g
+
+
+def _parse(event_id: str, d: dict) -> Optional[HistGame]:
     comp = d["header"]["competitions"][0]
     teams = {c["homeAway"]: c for c in comp["competitors"]}
     try:
@@ -128,6 +182,11 @@ SEASON_WINDOWS = {2027: (dt.date(2026, 10, 15), None), 2026: (dt.date(2025, 10, 
 async def season_games(until: Optional[dt.date] = None, season: int = 2027) -> list[HistGame]:
     """All finished regular-season games of `season` up to (not including) `until` (default today / season end)."""
     start, end = SEASON_WINDOWS[season]
+    _load_bundled(season)
+    if end and end < dt.date.today() and until is None:
+        bundled = [g for g in _parsed.values() if start <= g.date <= end]
+        if len(bundled) > 1000:          # complete season shipped with the app: no network needed
+            return sorted(bundled, key=lambda g: g.tip)
     until = min(d for d in (until, end, dt.date.today()) if d)
     dates = [start + dt.timedelta(days=i) for i in range((until - start).days)]
 
