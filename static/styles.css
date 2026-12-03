@@ -173,3 +173,21 @@ body::before { content: ""; display: block; height: 5px; background: var(--strip
 :root[data-theme="light"] .snow i { background: #cfe3f5; box-shadow: 0 0 3px rgba(80,140,200,.6); }
 @keyframes snowfall { to { transform: translate3d(40px, 105vh, 0); } }
 @media (prefers-reduced-motion: reduce) { .snow { display: none; } }
+
+/* ---------- bet tracker ---------- */
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 14px; margin-top: 14px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.form label.wide { grid-column: 1 / -1; }
+.form input, .form select { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text-primary); font-size: 14px; }
+.bets-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.bets-bar p { margin: 0; max-width: 720px; }
+.bets-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.bet-status { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.bet-status.won { color: var(--good); border-color: currentColor; }
+.bet-status.lost { color: var(--bad); border-color: currentColor; }
+.bet-status.open { color: var(--accent); border-color: currentColor; }
+.bet-status.void { color: var(--text-secondary); }
+.tile .v.pos { color: var(--good); } .tile .v.neg { color: var(--bad); }
+a.btn { text-decoration: none; color: inherit; display: inline-block; }
+a.btn.primary { color: var(--on-accent, #fff); }
+#view-bets { padding-top: 6px; }

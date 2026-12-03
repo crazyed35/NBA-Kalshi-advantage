@@ -97,6 +97,29 @@ async def test_alert():
     return {"ok": r.status_code < 300}
 
 
+@app.get("/api/markets")
+async def market_status(tickers: str = ""):
+    """Current status / result / prices of Kalshi markets, for the bet tracker. `tickers` is comma-separated."""
+    from .config import KALSHI_BASE
+    from .http import get_json
+    want = [t.strip() for t in tickers.split(",") if t.strip()][:200]
+    out = {}
+    for i in range(0, len(want), 50):
+        chunk = want[i:i + 50]
+        try:
+            data = await get_json(f"{KALSHI_BASE}/markets", {"tickers": ",".join(chunk), "limit": 100}, ttl=60)
+        except Exception as e:
+            return JSONResponse({"error": f"Kalshi lookup failed: {e}"}, status_code=502)
+        for m in data.get("markets", []):
+            f = lambda k: float(m[k]) if m.get(k) not in (None, "") else None
+            out[m["ticker"]] = {"status": m.get("status"), "result": m.get("result") or None,
+                                "yes_bid": f("yes_bid_dollars"), "yes_ask": f("yes_ask_dollars"),
+                                "no_bid": f("no_bid_dollars"), "no_ask": f("no_ask_dollars"),
+                                "last": f("last_price_dollars"), "close_time": m.get("close_time"),
+                                "title": m.get("title"), "final_value": m.get("expiration_value")}
+    return {"markets": out}
+
+
 @app.get("/")
 async def index():
     return FileResponse(os.path.join(STATIC, "index.html"))

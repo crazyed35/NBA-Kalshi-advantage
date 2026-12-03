@@ -282,8 +282,8 @@ function renderAbout() {
 function render() {
   if (!S.board) return;
   const t = S.tab;
-  for (const v of ["props", "games", "gaps", "arbs", "about"]) $("view-" + v).hidden = v !== t;
-  $("filters").hidden = t === "about";
+  for (const v of ["props", "games", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
+  $("filters").hidden = t === "about" || t === "bets";
   $("f-stat-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-side-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-ev-wrap").hidden = t === "gaps";
@@ -291,11 +291,13 @@ function render() {
   $("count-props").textContent = S.board.opportunities.filter((o) => !o.live).length;
   $("count-games").textContent = (S.board.game_opportunities || []).filter((o) => !o.live).length;
   $("count-gaps").textContent = (S.board.line_gaps || []).filter((r) => !r.live && Math.abs(r.gap) >= 0.5).length || "";
+  if (typeof Bets !== "undefined") $("count-bets").textContent = Bets.count() || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
   else if (t === "gaps") renderGaps();
   else if (t === "arbs") renderArbs();
+  else if (t === "bets") Bets.renderTab($("view-bets"), $("summary"));
   else renderAbout();
 }
 
@@ -413,6 +415,7 @@ function openProp(o) {
       ["Hit rate L10", pct(o.hit_l10)], ["Hit rate season", `${pct(o.hit_season)} (${o.games} g)`],
     ]),
     o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
+    Bets.trackButton(o, "prop"),
     el("h3", { text: "Ladder: DraftKings and model vs Kalshi" }), ladderChart(ladder, o.threshold),
     el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { class: "small-table" },
       el("thead", null, el("tr", null, ["Line", "DK", "Model", "Bid", "Ask", "Fair − ask"].map((h) => el("th", { text: h })))),
@@ -471,6 +474,7 @@ function openGame(o) {
       ["Situational", `${signed(o.situational_margin)} margin · ${signed(o.situational_total)} total`],
     ]),
     o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
+    Bets.trackButton(o, "game"),
     el("h3", { text: "Availability vs. the games the ratings were built on" }), injTable(away), injTable(home),
     same.length > 1 ? el("h3", { text: "Ladder" }) : null,
     same.length > 1 ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },

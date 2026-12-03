@@ -26,6 +26,14 @@ Outbound hosts it needs: `api.elections.kalshi.com`, `site.api.espn.com`, `site.
 `sports.core.api.espn.com` (DraftKings prop lines), `www.rotowire.com` (lineups), `api.pbpstats.com`, and
 `ntfy.sh` if alerts are on.
 
+## Bet tracker
+
+Press **＋ Track this bet** in any prop or game view after placing the bet on Kalshi, and record your fill price
+and contracts (the Kalshi fee is filled in). The **My bets** tab shows your record, profit/loss and ROI, what the
+site's EV predicted vs what happened, and the current Kalshi price of open bets. Open bets settle automatically
+from Kalshi's results (`/api/markets`). Bets are stored in your browser: use **Backup** / **Restore** (JSON) to
+keep them safe or move devices, and **Export CSV** for a spreadsheet.
+
 ## Themes
 
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the

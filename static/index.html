@@ -28,6 +28,7 @@
     <button role="tab" class="tab" data-tab="games" aria-selected="false">Game lines <span class="count" id="count-games"></span></button>
     <button role="tab" class="tab" data-tab="gaps" aria-selected="false">Line gaps <span class="count" id="count-gaps"></span></button>
     <button role="tab" class="tab" data-tab="arbs" aria-selected="false">Arbitrage <span class="count" id="count-arbs"></span></button>
+    <button role="tab" class="tab" data-tab="bets" aria-selected="false">My bets <span class="count" id="count-bets"></span></button>
     <button role="tab" class="tab" data-tab="about" aria-selected="false">How it works</button>
   </nav>
 
@@ -64,6 +65,7 @@
     <div id="view-games" class="view" hidden></div>
     <div id="view-gaps" class="view" hidden></div>
     <div id="view-arbs" class="view" hidden></div>
+    <div id="view-bets" class="view" hidden></div>
     <div id="view-about" class="view prose" hidden></div>
   </main>
 
@@ -81,5 +83,6 @@
     live order book before trading. Data: Kalshi, ESPN, DraftKings (via ESPN), RotoWire, PBPStats.
   </footer>
   <script src="/static/app.js"></script>
+  <script src="/static/bets.js"></script>
 </body>
 </html>
