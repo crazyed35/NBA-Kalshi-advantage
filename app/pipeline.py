@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import math
 import os
 import time
 from collections import defaultdict
@@ -77,6 +78,54 @@ def _book_prob(bl, proj, k: int) -> Optional[float]:
     if proj is None or bl.p_over is None or bl.line is None:
         return None
     return sportsbook.sf(sportsbook.anchored_mean(proj.mean, proj.dispersion, bl.line, bl.p_over), proj.dispersion, k)
+
+
+def _median_line(points: list[tuple[float, float]]) -> Optional[float]:
+    """The over/under line where P(over) = 50%, from (line, P(over)) points (rung "k+" is the over on k - 0.5),
+    interpolated in log-odds. None if every point is on one side of 50%."""
+    pts = sorted((x, min(max(p, 0.001), 0.999)) for x, p in points if p is not None)
+    lg = lambda p: math.log(p / (1 - p))
+    for (xa, pa), (xb, pb) in zip(pts, pts[1:]):
+        if pa >= 0.5 >= pb and pa != pb:
+            return xa + lg(pa) / (lg(pa) - lg(pb)) * (xb - xa)
+    if len(pts) == 1 and abs(pts[0][1] - 0.5) < 0.08:
+        return pts[0][0]
+    return None
+
+
+def _line_gaps(ladders, meta, opportunities) -> list[dict]:
+    """Where Kalshi's ladder sets the 50/50 point compared with DraftKings' line, per player and stat. If Kalshi's
+    line is higher than DraftKings', Kalshi expects more, so its NO side tends to be cheap, and vice versa."""
+    best = {}       # (ladder key, side) -> best Kalshi bet on that side
+    for o in opportunities:
+        k = (o["ladder_key"], o["side"])
+        if k not in best or o["ev"] > best[k]["ev"]:
+            best[k] = o
+    out = []
+    for key, ladder in ladders.items():
+        m = meta.get(key)
+        bl = m and m["book"]
+        if not bl:
+            continue
+        kalshi_pts = [(r["threshold"] - 0.5, (r["yes_bid"] + r["yes_ask"]) / 2) for r in ladder
+                      if r["yes_bid"] is not None and r["yes_ask"] is not None and r["yes_ask"] - r["yes_bid"] <= 0.15]
+        dk_pts = [(k - 0.5, p) for k, p in bl.fair.items()]
+        k_line, d_line = _median_line(kalshi_pts), _median_line(dk_pts)
+        if d_line is None and bl.line is not None and bl.p_over is not None and abs(bl.p_over - 0.5) < 0.08:
+            d_line = bl.line
+        if k_line is None or d_line is None:
+            continue
+        gap = k_line - d_line
+        b = best.get((f"{key[0]}|{key[1]}|{key[2]}", "NO" if gap > 0 else "YES"))
+        out.append({**{x: m[x] for x in ("player", "player_id", "team", "opp", "home", "stat", "stat_label", "game",
+                                         "game_time", "live", "proj_mean")},
+                    "ladder_key": f"{key[0]}|{key[1]}|{key[2]}", "kalshi_line": k_line, "dk_line": d_line,
+                    "dk_posted": bl.line, "dk_over": bl.over_price, "dk_under": bl.under_price, "gap": gap,
+                    "gap_pct": gap / max(d_line, 1.0), "lean": "NO" if gap > 0 else "YES",
+                    "best": None if not b else {k: b[k] for k in ("ticker", "threshold", "side", "price", "ev", "grade")},
+                    "rungs": len(ladder)})
+    out.sort(key=lambda r: -abs(r["gap_pct"]))
+    return out
 
 
 def _lineup_info(lp) -> Optional[dict]:
@@ -153,7 +202,7 @@ async def build_board() -> dict:
     )
     logs = {aid: (c, p) for aid, c, p in zip(athletes, logs_cur, logs_prior)}
 
-    opportunities, ladders, proj_cache = [], defaultdict(list), {}
+    opportunities, ladders, proj_cache, ladder_meta = [], defaultdict(list), {}, {}
     players_out = {}
     for m in markets:
         g = espn_games.get((m.game_date, m.away, m.home))
@@ -188,6 +237,11 @@ async def build_board() -> dict:
             "no_bid": m.no_bid, "no_ask": m.no_ask,
             "model": proj.prob_at_least(m.threshold) if proj else None, "book": book_p,
         })
+        lk = (rp.id, m.stat, m.game_date)
+        if lk not in ladder_meta:
+            ladder_meta[lk] = {"player": rp.name, "player_id": rp.id, "team": rp.team, "opp": ctx.opp, "home": is_home,
+                               "stat": m.stat, "stat_label": m.stat_label, "game": f"{g.away} @ {g.home}",
+                               "game_time": g.date, "live": live, "book": bl, "proj_mean": proj.mean if proj else None}
         if rp.id not in players_out:
             players_out[rp.id] = {
                 "id": rp.id, "name": rp.name, "team": rp.team, "position": rp.position, "injury": rp.injury,
@@ -269,6 +323,7 @@ async def build_board() -> dict:
         for v in monotonic_violations(ladder):
             mono.append({"player": name, "stat": stat, "date": date, **v})
 
+    line_gaps = _line_gaps(ladders, ladder_meta, opportunities)
     game_opps = _game_board(game_markets, espn_games, hist_cur, hist_prior, tonight)
     arbs.extend(_game_arbs(game_markets))
 
@@ -289,6 +344,7 @@ async def build_board() -> dict:
         "game_opportunities": game_opps,
         "ladders": {f"{pid}|{stat}|{date}": sorted(l, key=lambda r: r["threshold"]) for (pid, stat, date), l in ladders.items()},
         "arbs": sorted(arbs, key=lambda a: -a["locked_profit"]),
+        "line_gaps": line_gaps,
         "monotonic_violations": mono,
         "players": players_out,
         "unmatched": sorted({u[0] for u in unmatched}),

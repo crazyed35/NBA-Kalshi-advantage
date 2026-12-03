@@ -24,6 +24,7 @@
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="props" aria-selected="true">Player props <span class="count" id="count-props"></span></button>
     <button role="tab" class="tab" data-tab="games" aria-selected="false">Game lines <span class="count" id="count-games"></span></button>
+    <button role="tab" class="tab" data-tab="gaps" aria-selected="false">Line gaps <span class="count" id="count-gaps"></span></button>
     <button role="tab" class="tab" data-tab="arbs" aria-selected="false">Arbitrage <span class="count" id="count-arbs"></span></button>
     <button role="tab" class="tab" data-tab="about" aria-selected="false">How it works</button>
   </nav>
@@ -42,7 +43,10 @@
     <label id="f-kind-wrap" hidden>Market <select id="f-kind">
       <option value="">All</option><option value="winner">Winner</option><option value="spread">Spread</option><option value="total">Total</option>
     </select></label>
-    <label>Min EV <select id="f-ev">
+    <label id="f-side-wrap">Bet <select id="f-side">
+      <option value="">Overs + unders</option><option value="YES">Overs (YES)</option><option value="NO">Unders (NO)</option>
+    </select></label>
+    <label id="f-ev-wrap">Min EV <select id="f-ev">
       <option value="-1">Any</option><option value="0">&gt; 0¢</option><option value="0.02">≥ 2¢</option>
       <option value="0.04" selected>≥ 4¢</option><option value="0.08">≥ 8¢</option>
     </select></label>
@@ -56,6 +60,7 @@
   <main>
     <div id="view-props" class="view"></div>
     <div id="view-games" class="view" hidden></div>
+    <div id="view-gaps" class="view" hidden></div>
     <div id="view-arbs" class="view" hidden></div>
     <div id="view-about" class="view prose" hidden></div>
   </main>

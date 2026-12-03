@@ -6,8 +6,8 @@ For each player and stat DraftKings posts:
     Kalshi's "N+" markets.
 
 Prices include the book's margin (vig). The over/under is de-vigged by normalising the two sides. Milestones
-are one-sided, so their margin is removed with a constant shift in log-odds, sized so that the milestone at the
-over/under line matches the de-vigged over. Rungs between milestones are interpolated in log-odds.
+are one-sided, so their margin is removed with the power method (fair = implied ** k), with k set so that the
+milestone at the over/under line matches the de-vigged over; this takes more margin off longshots. Rungs between milestones are interpolated in log-odds.
 `fair_prob(...)` returns P(stat >= k) or None when DraftKings has nothing close.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ MILESTONE_TYPES = {"Points Milestones": "pts", "Rebounds Milestones": "reb", "As
                    "3-Point Field Goals Milestones": "fg3m", "Points + Assists + Rebounds Milestones": "pra",
                    "Points + Rebounds Milestones": "pr", "Points + Assists Milestones": "pa",
                    "Assists + Rebounds Milestones": "ra", "Rebounds + Assists Milestones": "ra"}
-DEFAULT_SHIFT = 0.09    # typical one-sided margin in log-odds when a player has milestones but no over/under
+DEFAULT_POWER = 1.10    # typical vig-removal power when a player has milestones but no over/under
 
 
 def _logit(p: float) -> float:
@@ -65,16 +65,19 @@ class BookLine:
     milestones_raw: dict[int, float] = field(default_factory=dict)   # k -> implied P(>= k) incl. margin
     fair: dict[int, float] = field(default_factory=dict)             # k -> fair P(>= k)
 
-    def finish(self, shift: float) -> None:
+    def finish(self, power: float) -> None:
+        # "power" vig removal: fair = implied ** power, so longshots lose proportionally more margin than
+        # favourites (books load more margin on longshots). The power is set so that the milestone at the
+        # over/under line matches the de-vigged over.
         if self.p_over is not None and self.line is not None:
             c = math.ceil(self.line)
             q = self._interp(self.milestones_raw, c)
-            if q is not None:
-                shift = _logit(q) - _logit(self.p_over)
+            if q is not None and 0.02 < q < 0.98 and 0.02 < self.p_over < 0.98:
+                power = min(max(math.log(self.p_over) / math.log(q), 1.0), 1.6)
             self.fair[c] = self.p_over
         for k, q in self.milestones_raw.items():
             if k not in self.fair:
-                self.fair[k] = _sig(_logit(q) - shift)
+                self.fair[k] = q ** power
         # keep the ladder decreasing in k (rounding in the posted prices can break it by a hair)
         lo = 1.0
         for k in sorted(self.fair):
@@ -160,7 +163,7 @@ def parse(items: list[dict], use_open: bool = False) -> dict[str, dict[str, Book
         bl.over_price, bl.under_price = a["odds"]["american"].get(fld), b["odds"]["american"].get(fld)
     for stats in out.values():
         for bl in stats.values():
-            bl.finish(DEFAULT_SHIFT)
+            bl.finish(DEFAULT_POWER)
     return dict(out)
 
 

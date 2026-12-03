@@ -6,6 +6,10 @@ RotoWire lineups and our own model are only used to work out the fair price.
 - **Player props:** points, rebounds, assists, threes, PRA, Pts+Reb, Pts+Ast, Reb+Ast.
 - **Game lines:** winner, spread and total.
 - **Arbitrage:** ladder combinations that pay at least $1 for under $1.
+- **Overs and unders:** buying YES on an "N+" market is the over, buying NO is the under. The Bet filter shows only
+  one or the other.
+- **Line gaps:** where Kalshi's ladder puts a player's 50/50 line vs DraftKings'. A higher Kalshi line means its
+  overs are overvalued (unders cheap), and vice versa.
 
 ## Run it
 
@@ -68,7 +72,7 @@ H.save_bundled(2027, asyncio.run(H.season_games(season=2027)))"`, then add 2027 
 | Defense vs. position | Computed from box scores (per possession, by role-split position); shown for reference. Backtest: did not beat team-level, so not applied (`python -m app.backtest_dvp`) | `app/dvp.py` |
 | Teammates out | Missing teammates' share of points/rebounds/assists/threes is redistributed; players absorb about 65% of a proportional share (about 45% for threes) | `app/teammates.py` |
 | Distribution | Negative binomial, with variance taken from the player's own game-to-game spread | `app/model.py` |
-| DraftKings props | Over/under and N+ milestone prices via ESPN's odds API, vig removed. Fair value = 90% DraftKings + 10% model; rungs DraftKings doesn't post are read off the model's distribution rescaled to their line | `app/sportsbook.py` |
+| DraftKings props | Over/under and N+ milestone prices via ESPN's odds API, vig removed (over/under: normalised; milestones: power method, which takes more margin off longshots). Fair value = 90% DraftKings + 10% model; rungs DraftKings doesn't post are read off the model's distribution rescaled to their line | `app/sportsbook.py` |
 | Lineups | RotoWire expected/confirmed starters and play probability (0-100%), used in place of ESPN's status where listed | `app/lineups.py` |
 | Game fair value | Sportsbook line: no-vig DraftKings moneyline for winners; spread and total with normal error (13.8 / 18.1 points wide) | `app/games.py` |
 | Game model (fallback / alerts) | Team ratings from box scores + home court + rest + altitude + injuries (player impact) | `app/games.py`, `app/situational.py` |

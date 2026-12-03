@@ -8,7 +8,7 @@ const KIND_LABEL = { winner: "Winner", spread: "Spread", total: "Total" };
 const S = {
   board: null, tab: "props",
   minEv: { props: "0.04", games: "0" },   // remembered per tab: game markets track the sportsbook line closely
-  sort: { props: { key: "ev", asc: false }, games: { key: "ev", asc: false } },
+  sort: { props: { key: "ev", asc: false }, games: { key: "ev", asc: false }, gaps: { key: "abs_gap_pct", asc: false } },
 };
 
 /* ---------- helpers ---------- */
@@ -84,7 +84,7 @@ function fillGameFilter() {
 
 function filters() {
   return { day: $("f-day").value, game: $("f-game").value, stat: $("f-stat").value, kind: $("f-kind").value, ev: parseFloat($("f-ev").value),
-           grade: $("f-grade").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
+           grade: $("f-grade").value, side: $("f-side").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
 }
 
 function sortRows(rows, sort) {
@@ -111,7 +111,12 @@ function table(cols, rows, sortState, onRow) {
   return el("div", { class: "table-wrap" }, el("table", null, el("thead", null, head), body));
 }
 
-const sideCell = (r) => el("span", { style: "white-space:nowrap" }, el("span", { class: "side " + r.side, text: r.side }), " @ ", el("span", { class: "num", text: price(r.price) }));
+const sideCell = (r) => {
+  const prop = r.stat && STAT_SHORT[r.stat];
+  return el("span", { style: "white-space:nowrap", title: prop ? (r.side === "YES" ? "Over: buy YES on Kalshi" : "Under: buy NO on Kalshi") : null },
+    el("span", { class: "side " + r.side, text: prop ? (r.side === "YES" ? "OVER" : "UNDER") : r.side }),
+    prop ? ` ${r.side} @ ` : " @ ", el("span", { class: "num", text: price(r.price) }));
+};
 const evCell = (r) => el("span", { class: r.ev > 0 ? "pos" : "neg", text: cents(r.ev) });
 const gradeCell = (r) => el("span", { class: "grade " + r.grade, text: r.grade, title: "A: strong data · B: ok · C: thin data, injury, or no sportsbook line" });
 const notesCell = (r) => el("div", { class: "chips" }, (r.notes || []).map((n) => el("span", { class: "chip" + (/injury|missing|differs|volatile|only|far from/.test(n) ? " warn" : ""), text: n })));
@@ -127,7 +132,7 @@ function spark(values, k) {
 function propRows() {
   const f = filters();
   return S.board.opportunities.filter((o) =>
-    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev &&
+    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev && (!f.side || o.side === f.side) &&
     f.grade.includes(o.grade) && (!f.q || (o.player + " " + o.team + " " + o.opp).toLowerCase().includes(f.q)));
 }
 
@@ -179,6 +184,35 @@ function renderGames() {
   $("view-games").replaceChildren(rows.length ? table(cols, rows, S.sort.games, openGame) :
     el("div", { class: "table-wrap empty", text: "No game markets match these filters. Games without a sportsbook line are grade C (choose Grade: All to see them)." }));
   summaryTiles(rows, "games");
+}
+
+function renderGaps() {
+  const f = filters();
+  const all = S.board.line_gaps || [];
+  const rows = sortRows(all.filter((r) => (f.live || !r.live) && (!f.day || dayKey(r.game_time) === f.day) &&
+      (!f.game || r.game === f.game) && (!f.stat || r.stat === f.stat) && (!f.side || r.lean === f.side) &&
+      (!f.q || (r.player + " " + r.team + " " + r.opp).toLowerCase().includes(f.q)))
+    .map((r) => ({ ...r, abs_gap: Math.abs(r.gap), abs_gap_pct: Math.abs(r.gap_pct), best_ev: r.best ? r.best.ev : null })), S.sort.gaps);
+  const fmt = (x) => x.toFixed(1);
+  const cols = [
+    { label: "Player", key: "player", render: (r) => el("div", null, el("div", { class: "primary", text: r.player }),
+        el("div", { class: "secondary" }, `${r.team} ${r.home ? "vs" : "@"} ${r.opp} · ${timeShort(r.game_time)}`)) },
+    { label: "Market", key: "stat", render: (r) => el("span", { class: "primary", text: STAT_LABEL[r.stat] }) },
+    { label: "DraftKings line", key: "dk_line", num: true, title: "Where DraftKings' prices put a 50/50 over/under (posted line and prices underneath)",
+      render: (r) => el("div", null, el("div", { text: fmt(r.dk_line) }), r.dk_posted != null ? el("div", { class: "secondary", text: `posted ${r.dk_posted} (o ${r.dk_over} / u ${r.dk_under})` }) : el("div", { class: "secondary", text: "from milestone ladder" })) },
+    { label: "Kalshi line", key: "kalshi_line", num: true, title: "Where Kalshi's ladder (mid prices) puts a 50/50 over/under", render: (r) => fmt(r.kalshi_line) },
+    { label: "Gap", key: "abs_gap", num: true, title: "Kalshi line minus DraftKings line", render: (r) => el("span", { class: Math.abs(r.gap) >= 0.5 ? (r.gap > 0 ? "neg" : "pos") : "", text: (r.gap > 0 ? "+" : "") + fmt(r.gap) }) },
+    { label: "Leans", key: "lean", title: "Kalshi line above DraftKings: Kalshi's overs are overvalued, so the under (NO) tends to be cheap. Below: the over (YES) tends to be cheap.",
+      render: (r) => el("span", { style: "white-space:nowrap" }, el("span", { class: "side " + r.lean, text: r.lean === "NO" ? "UNDER" : "OVER" }), ` (${r.lean})`) },
+    { label: "Best Kalshi bet that way", key: "best_ev", num: true, title: "Best-EV Kalshi rung on the side the gap leans toward", render: (r) => !r.best ? "–" : el("div", null,
+        el("div", null, `${STAT_SHORT[r.stat]} ${r.best.threshold}+ ${r.best.side} @ ${price(r.best.price)}`),
+        el("div", { class: r.best.ev > 0 ? "pos" : "neg", text: cents(r.best.ev) + " EV" })) },
+  ];
+  const openBest = (r) => { const o = r.best && S.board.opportunities.find((x) => x.ticker === r.best.ticker && x.side === r.best.side); if (o) openProp(o); };
+  $("view-gaps").replaceChildren(
+    el("p", { class: "secondary", text: "Each row compares where DraftKings and Kalshi put a player's 50/50 line. If Kalshi's line is higher (red gap), Kalshi's overs are overvalued, so the under (buy NO) tends to be cheap; if lower (green), the over (buy YES) tends to be cheap. Use the Bet filter to show only unders. The EV on every Kalshi rung already accounts for this; this view just shows the gap directly. Gaps under half a point are usually noise. Click a row for the full ladder." }),
+    rows.length ? table(cols, rows, S.sort.gaps, openBest) : el("div", { class: "table-wrap empty", text: all.length ? "No rows match these filters." : "No players with both a DraftKings line and a priced Kalshi ladder right now." }));
+  $("summary").replaceChildren();
 }
 
 function renderArbs() {
@@ -235,6 +269,7 @@ function renderAbout() {
     p("Fair value is the sportsbook line (the DraftKings moneyline with the vig removed for winners; the spread and total with fitted error widths otherwise). In backtests the closing line beat every blend with our own model, so the edge here is Kalshi drifting from the sportsbook price. Our ratings model (box-score team ratings + home court + rest + altitude + injuries) is used when no line is posted yet (grade C) and to flag games where it disagrees with the line by 4+ points, usually a sign of injury news."),
     el("h3", { text: "Reading the board" }),
     el("ul", null,
+      li("Overs and unders: every Kalshi prop is \"N or more\". Buying YES is the over; buying NO is the under. The site picks whichever side is underpriced, and the Bet filter shows only overs or only unders."),
       li("Every bet listed is a Kalshi contract. DraftKings and RotoWire are only inputs to the fair price, never something to bet."),
       li("Edge = fair probability minus the price you pay. EV = expected profit per $1 contract after Kalshi's taker fee."),
       li("¼ Kelly = a conservative stake size as a share of bankroll. Full Kelly is too aggressive for model estimates."),
@@ -247,15 +282,19 @@ function renderAbout() {
 function render() {
   if (!S.board) return;
   const t = S.tab;
-  for (const v of ["props", "games", "arbs", "about"]) $("view-" + v).hidden = v !== t;
+  for (const v of ["props", "games", "gaps", "arbs", "about"]) $("view-" + v).hidden = v !== t;
   $("filters").hidden = t === "about";
-  $("f-stat-wrap").hidden = t !== "props";
+  $("f-stat-wrap").hidden = t !== "props" && t !== "gaps";
+  $("f-side-wrap").hidden = t !== "props" && t !== "gaps";
+  $("f-ev-wrap").hidden = t === "gaps";
   $("f-kind-wrap").hidden = t !== "games";
   $("count-props").textContent = S.board.opportunities.filter((o) => !o.live).length;
   $("count-games").textContent = (S.board.game_opportunities || []).filter((o) => !o.live).length;
+  $("count-gaps").textContent = (S.board.line_gaps || []).filter((r) => !r.live && Math.abs(r.gap) >= 0.5).length || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
+  else if (t === "gaps") renderGaps();
   else if (t === "arbs") renderArbs();
   else renderAbout();
 }
@@ -456,7 +495,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
   render();
 }));
 $("f-day").addEventListener("change", () => { fillGameFilter(); render(); });
-["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-live"].forEach((id) => $(id).addEventListener("change", render));
+["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-side", "f-live"].forEach((id) => $(id).addEventListener("change", render));
 $("f-q").addEventListener("input", render);
 /* ---------- alert sign-up ---------- */
 function loadQR() {

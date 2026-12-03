@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import sportsbook
+from . import calibration, sportsbook
 from .backtest import LADDER
 from .history import season_games
 from .model import project
@@ -121,12 +121,25 @@ async def run(do_fit: bool) -> None:
         k = te & (b >= lo) & (b < lo + 0.1)
         if k.sum() >= 50:
             print(f"  {lo:.1f}-{lo + 0.1:.1f}: {b[k].mean():.3f} -> {y[k].mean():.3f}  (n={k.sum()})")
+    # recalibrate the blend (fair prices ran a little high at low probabilities, which favours YES)
+    fair = best * b + (1 - best) * m
+    a_, b_ = calibration.fit(fair[tr], y[tr])
+    cal = 1 / (1 + np.exp(-(a_ + b_ * np.log(np.clip(fair, 1e-4, 1 - 1e-4) / (1 - np.clip(fair, 1e-4, 1 - 1e-4))))))
+    print(f"\nRecalibration fit on train: a={a_:+.3f} b={b_:.3f}")
+    print(f"  test Brier blend {_brier(fair[te], y[te]):.5f} -> recalibrated {_brier(cal[te], y[te]):.5f}")
+    print("  test calibration (predicted -> observed), blend | recalibrated:")
+    for lo in np.arange(0, 1, 0.1):
+        k1 = te & (fair >= lo) & (fair < lo + 0.1)
+        k2 = te & (cal >= lo) & (cal < lo + 0.1)
+        if k1.sum() >= 50 and k2.sum() >= 50:
+            print(f"    {lo:.1f}-{lo + 0.1:.1f}: {fair[k1].mean():.3f}->{y[k1].mean():.3f}  |  {cal[k2].mean():.3f}->{y[k2].mean():.3f}")
     if do_fit:
         full = {w: _brier(w * b + (1 - w) * m, y) for w in WEIGHTS}
         w = min(full, key=full.get)
+        fa, fb = calibration.fit(w * b + (1 - w) * m, y)
         with open(PATH, "w") as fh:
-            json.dump({"weight": w, "rungs": len(rows)}, fh, indent=2)
-        print(f"\nSaved weight {w} (fit on the full season) to {PATH}")
+            json.dump({"weight": w, "cal_a": round(fa, 4), "cal_b": round(fb, 4), "rungs": len(rows)}, fh, indent=2)
+        print(f"\nSaved weight {w}, calibration a={fa:+.3f} b={fb:.3f} (fit on the full season) to {PATH}")
 
 
 def main() -> None:

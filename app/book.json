@@ -1,1 +1,1 @@
-{"weight": 0.9, "note": "chosen on the first half of 2026-27 (python -m app.backtest_book)"}
+{"weight": 0.9, "note": "chosen on the first half of 2026-27 (python -m app.backtest_book); a Platt recalibration was tested and did not improve out-of-sample, so none is applied"}

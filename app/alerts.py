@@ -40,7 +40,7 @@ def _candidates(board: dict) -> list[dict]:
         if o.get("live"):
             continue
         out.append({"key": f"{o['ticker']}|{o['side']}", "ev": o["ev"], "grade": o.get("grade", "C"),
-                    "title": f"{o['player']} {o['threshold']}+ {o['stat_label']}: {o['side']} at {o['price'] * 100:.0f}c",
+                    "title": f"{o['player']} {o['threshold']}+ {o['stat_label']}: {'UNDER (NO)' if o['side'] == 'NO' else 'OVER (YES)'} at {o['price'] * 100:.0f}c",
                     "body": f"{o['game']} · fair {o.get('fair_prob', o['model_prob']) * 100:.0f}% YES ("
                             + (f"DraftKings {o['book_prob'] * 100:.0f}%, " if o.get("book_prob") is not None else "no DraftKings line, ")
                             + f"model {o['model_prob'] * 100:.0f}%) · grade {o.get('grade', '?')}",
