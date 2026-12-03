@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NBA Kalshi Edge</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23f47230'/><path d='M2 16h28M16 2v28M6 6c6 5 6 15 0 20M26 6c-6 5-6 15 0 20' stroke='%23191919' stroke-width='1.6' fill='none'/></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>NBA Kalshi Edge</h1>
+      <p class="sub">Model probabilities vs. Kalshi prices, after fees</p>
+    </div>
+    <div class="status">
+      <span id="status-text">Loading…</span>
+      <button id="refresh" class="btn" type="button">Refresh</button>
+      <button id="theme" class="btn ghost" type="button" aria-label="Toggle dark mode">Dark</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="props" aria-selected="true">Player props <span class="count" id="count-props"></span></button>
+    <button role="tab" class="tab" data-tab="games" aria-selected="false">Game lines <span class="count" id="count-games"></span></button>
+    <button role="tab" class="tab" data-tab="arbs" aria-selected="false">Arbitrage <span class="count" id="count-arbs"></span></button>
+    <button role="tab" class="tab" data-tab="about" aria-selected="false">How it works</button>
+  </nav>
+
+  <section id="summary" class="tiles"></section>
+
+  <section class="filters" id="filters">
+    <label>Game <select id="f-game"><option value="">All games</option></select></label>
+    <label id="f-stat-wrap">Market <select id="f-stat">
+      <option value="">All</option>
+      <option value="pts">Points</option><option value="reb">Rebounds</option><option value="ast">Assists</option>
+      <option value="fg3m">Threes</option><option value="pra">Pts+Reb+Ast</option><option value="pr">Pts+Reb</option>
+      <option value="pa">Pts+Ast</option><option value="ra">Reb+Ast</option>
+    </select></label>
+    <label id="f-kind-wrap" hidden>Market <select id="f-kind">
+      <option value="">All</option><option value="winner">Winner</option><option value="spread">Spread</option><option value="total">Total</option>
+    </select></label>
+    <label>Min EV <select id="f-ev">
+      <option value="-1">Any</option><option value="0">&gt; 0¢</option><option value="0.02">≥ 2¢</option>
+      <option value="0.04" selected>≥ 4¢</option><option value="0.08">≥ 8¢</option>
+    </select></label>
+    <label>Grade <select id="f-grade">
+      <option value="AB" selected>A + B</option><option value="A">A only</option><option value="ABC">All</option>
+    </select></label>
+    <label class="check"><input type="checkbox" id="f-live"> Show live / started games</label>
+    <label class="search">Search <input type="search" id="f-q" placeholder="Player or team"></label>
+  </section>
+
+  <main>
+    <div id="view-props" class="view"></div>
+    <div id="view-games" class="view" hidden></div>
+    <div id="view-arbs" class="view" hidden></div>
+    <div id="view-about" class="view prose" hidden></div>
+  </main>
+
+  <aside id="drawer" class="drawer" aria-hidden="true">
+    <div class="drawer-inner">
+      <button class="close btn ghost" id="drawer-close" type="button" aria-label="Close">✕</button>
+      <div id="drawer-body"></div>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+
+  <footer class="foot">
+    Not financial advice. Models are estimates; a positive EV is a probability, not a guarantee. Check injury news and the
+    live order book before trading. Data: Kalshi, ESPN, PBPStats.
+  </footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

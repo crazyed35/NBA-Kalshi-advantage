@@ -1,0 +1,443 @@
+"use strict";
+/* NBA Kalshi Edge - front end. All data rendered with textContent / createElement (no innerHTML of API data). */
+
+const STAT_LABEL = { pts: "Points", reb: "Rebounds", ast: "Assists", fg3m: "Threes", pra: "Pts+Reb+Ast", pr: "Pts+Reb", pa: "Pts+Ast", ra: "Reb+Ast" };
+const STAT_SHORT = { pts: "PTS", reb: "REB", ast: "AST", fg3m: "3PM", pra: "PRA", pr: "PR", pa: "PA", ra: "RA" };
+const KIND_LABEL = { winner: "Winner", spread: "Spread", total: "Total" };
+
+const S = {
+  board: null, tab: "props",
+  minEv: { props: "0.04", games: "0" },   // remembered per tab: game markets track the sportsbook line closely
+  sort: { props: { key: "ev", asc: false }, games: { key: "ev", asc: false } },
+};
+
+/* ---------- helpers ---------- */
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+}
+const svgEl = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); return n; };
+const pct = (x, d = 0) => x == null ? "–" : (100 * x).toFixed(d) + "%";
+const cents = (x) => x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(100 * x).toFixed(1) + "¢";
+const price = (x) => x == null ? "–" : Math.round(100 * x) + "¢";
+const signed = (x, d = 1) => x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d);
+const timeShort = (iso) => { try { return new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
+const $ = (id) => document.getElementById(id);
+
+/* ---------- data ---------- */
+async function load() {
+  try {
+    const r = await fetch("/api/board", { cache: "no-store" });
+    const j = await r.json();
+    if (j.status === "building") {
+      $("status-text").textContent = j.error ? "Error: " + j.error : "Building first board (≈30s)…";
+      setTimeout(load, 4000);
+      return;
+    }
+    S.board = j;
+    const age = j.stale_seconds;
+    $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
+    fillGameFilter();
+    render();
+  } catch (e) {
+    $("status-text").textContent = "Can't reach server";
+  }
+}
+
+function fillGameFilter() {
+  const sel = $("f-game"), cur = sel.value;
+  const games = new Set();
+  for (const o of S.board.opportunities) games.add(o.game);
+  for (const o of S.board.game_opportunities || []) games.add(o.game);
+  sel.replaceChildren(el("option", { value: "" , text: "All games" }), ...[...games].sort().map((g) => el("option", { value: g, text: g })));
+  sel.value = games.has(cur) ? cur : "";
+}
+
+function filters() {
+  return { game: $("f-game").value, stat: $("f-stat").value, kind: $("f-kind").value, ev: parseFloat($("f-ev").value),
+           grade: $("f-grade").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
+}
+
+function sortRows(rows, sort) {
+  const k = sort.key, m = sort.asc ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * m;
+  });
+}
+
+/* ---------- table builder ---------- */
+function table(cols, rows, sortState, onRow) {
+  const head = el("tr", null, cols.map((c) => {
+    const th = el("th", { class: (c.num ? "num " : "") + (c.hideSm ? "hide-sm " : "") + (sortState && sortState.key === c.key ? "sorted" + (sortState.asc ? " asc" : "") : ""), text: c.label, title: c.title || null });
+    if (sortState && c.key) th.addEventListener("click", () => { sortState.asc = sortState.key === c.key ? !sortState.asc : false; sortState.key = c.key; render(); });
+    return th;
+  }));
+  const body = el("tbody", null, rows.map((r) => {
+    const tr = el("tr", { tabindex: "0" }, cols.map((c) => el("td", { class: (c.num ? "num " : "") + (c.hideSm ? "hide-sm" : "") }, c.render(r))));
+    if (onRow) { tr.addEventListener("click", () => onRow(r)); tr.addEventListener("keydown", (e) => { if (e.key === "Enter") onRow(r); }); }
+    return tr;
+  }));
+  return el("div", { class: "table-wrap" }, el("table", null, el("thead", null, head), body));
+}
+
+const sideCell = (r) => el("span", { style: "white-space:nowrap" }, el("span", { class: "side " + r.side, text: r.side }), " @ ", el("span", { class: "num", text: price(r.price) }));
+const evCell = (r) => el("span", { class: r.ev > 0 ? "pos" : "neg", text: cents(r.ev) });
+const gradeCell = (r) => el("span", { class: "grade " + r.grade, text: r.grade, title: "A: strong data · B: ok · C: thin data, injury, or no sportsbook line" });
+const notesCell = (r) => el("div", { class: "chips" }, (r.notes || []).map((n) => el("span", { class: "chip" + (/injury|missing|differs|volatile|only|far from/.test(n) ? " warn" : ""), text: n })));
+
+function spark(values, k) {
+  const vals = (values || []).slice(0, 10).reverse();
+  const max = Math.max(k * 1.4, ...vals, 1);
+  return el("span", { class: "spark", title: vals.join(", ") + ` (line ${k}+)` },
+    vals.map((v) => el("i", { class: v >= k ? "hit" : "", style: `height:${Math.max(2, 22 * v / max)}px` })));
+}
+
+/* ---------- views ---------- */
+function propRows() {
+  const f = filters();
+  return S.board.opportunities.filter((o) =>
+    (f.live || !o.live) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev &&
+    f.grade.includes(o.grade) && (!f.q || (o.player + " " + o.team + " " + o.opp).toLowerCase().includes(f.q)));
+}
+
+function renderProps() {
+  const rows = sortRows(propRows(), S.sort.props).map((o) => ({ ...o, side_prob: o.side === "YES" ? o.model_prob : 1 - o.model_prob, kelly_q: o.kelly / 4 }));
+  const cols = [
+    { label: "Player", key: "player", render: (r) => el("div", null, el("div", { class: "primary", text: r.player }),
+        el("div", { class: "secondary" }, `${r.team} ${r.home ? "vs" : "@"} ${r.opp} · ${timeShort(r.game_time)}`, r.live ? el("span", { class: "live-tag", text: r.game_status || "LIVE" }) : null)) },
+    { label: "Market", key: "threshold", render: (r) => el("span", { class: "primary", text: `${STAT_SHORT[r.stat]} ${r.threshold}+` }) },
+    { label: "Bet", key: "side", render: sideCell },
+    { label: "Model", key: "side_prob", num: true, title: "Model probability for the side shown", render: (r) => pct(r.side_prob) },
+    { label: "Proj", key: "proj_mean", num: true, hideSm: true, title: "Projected average", render: (r) => r.proj_mean.toFixed(1) },
+    { label: "Edge", key: "edge", num: true, hideSm: true, title: "Model probability minus price", render: (r) => pct(r.edge, 1) },
+    { label: "EV / $1", key: "ev", num: true, title: "Expected profit per contract after Kalshi's taker fee", render: evCell },
+    { label: "¼ Kelly", key: "kelly_q", num: true, hideSm: true, title: "Quarter-Kelly stake as share of bankroll", render: (r) => pct(r.kelly_q, 1) },
+    { label: "Last 10", key: "hit_l10", hideSm: true, title: "Recent games vs this line (blue = cleared)", render: (r) => spark(r.recent, r.threshold) },
+    { label: "Grade", key: "grade", render: gradeCell },
+    { label: "Notes", render: notesCell, hideSm: true },
+  ];
+  $("view-props").replaceChildren(rows.length ? table(cols, rows, S.sort.props, openProp) :
+    el("div", { class: "table-wrap empty", text: S.board.opportunities.length ? "No props match these filters. Try lowering Min EV or showing live games." : "No open Kalshi player props right now. Kalshi usually lists the next slate in the morning." }));
+  summaryTiles(rows, "props");
+}
+
+function gameRows() {
+  const f = filters();
+  return (S.board.game_opportunities || []).filter((o) =>
+    (f.live || !o.live) && (!f.game || o.game === f.game) && (!f.kind || o.kind === f.kind) && o.ev >= f.ev &&
+    f.grade.includes(o.grade) && (!f.q || (o.game + " " + (o.team || "")).toLowerCase().includes(f.q)));
+}
+
+function renderGames() {
+  const rows = sortRows(gameRows(), S.sort.games).map((o) => ({ ...o, side_prob: o.side === "YES" ? o.fair_prob : 1 - o.fair_prob, kelly_q: o.kelly / 4 }));
+  const cols = [
+    { label: "Game", key: "game", render: (r) => el("div", null, el("div", { class: "primary", text: r.game }),
+        el("div", { class: "secondary" }, timeShort(r.game_time), r.live ? el("span", { class: "live-tag", text: r.game_status || "LIVE" }) : null)) },
+    { label: "Market", key: "kind", render: (r) => el("div", null, el("div", { class: "primary", text: r.title }), el("div", { class: "secondary", text: KIND_LABEL[r.kind] })) },
+    { label: "Bet", key: "side", render: sideCell },
+    { label: "Fair", key: "side_prob", num: true, title: "Fair probability for the side shown", render: (r) => pct(r.side_prob) },
+    { label: "Basis", key: "basis", hideSm: true, render: (r) => el("span", { class: "secondary", text: r.basis }) },
+    { label: "Edge", key: "edge", num: true, hideSm: true, render: (r) => pct(r.edge, 1) },
+    { label: "EV / $1", key: "ev", num: true, render: evCell },
+    { label: "¼ Kelly", key: "kelly_q", num: true, hideSm: true, render: (r) => pct(r.kelly_q, 1) },
+    { label: "Grade", key: "grade", render: gradeCell },
+    { label: "Notes", render: notesCell, hideSm: true },
+  ];
+  $("view-games").replaceChildren(rows.length ? table(cols, rows, S.sort.games, openGame) :
+    el("div", { class: "table-wrap empty", text: "No game markets match these filters. Games without a sportsbook line are grade C (choose Grade: All to see them)." }));
+  summaryTiles(rows, "games");
+}
+
+function renderArbs() {
+  const f = filters();
+  const arbs = (S.board.arbs || []).filter((a) => !f.q || a.player.toLowerCase().includes(f.q));
+  const cols = [
+    { label: "Player / game", render: (r) => el("span", { class: "primary", text: r.player }) },
+    { label: "Market", render: (r) => STAT_LABEL[r.stat] || KIND_LABEL[r.stat] || r.stat },
+    { label: "Buy YES", render: (r) => `${r.yes_threshold}${typeof r.yes_threshold === "number" ? "+" : ""} @ ${price(r.yes_ask)}` },
+    { label: "Buy NO", render: (r) => `${r.no_threshold}${typeof r.no_threshold === "number" ? "+" : ""} @ ${price(r.no_ask)}` },
+    { label: "Cost incl. fees", num: true, render: (r) => "$" + r.cost.toFixed(2) },
+    { label: "Locked profit", num: true, render: (r) => el("span", { class: "pos", text: cents(r.locked_profit) }) },
+  ];
+  const mono = S.board.monotonic_violations || [];
+  $("view-arbs").replaceChildren(
+    el("p", { class: "secondary", text: "A lock pays at least $1 in every outcome for less than $1 after fees: YES on a lower line plus NO on a higher line of the same ladder (pays $2 if the result lands between them), or YES on both teams to win. Check order-book depth before trading; these close fast." }),
+    arbs.length ? table(cols, arbs, null, null) : el("div", { class: "table-wrap empty", text: "No locked arbitrage right now." }),
+    mono.length ? el("h3", { text: `Ladder pricing out of order (${mono.length})` }) : null,
+    mono.length ? table([
+      { label: "Player", render: (r) => r.player }, { label: "Market", render: (r) => STAT_LABEL[r.stat] },
+      { label: "Lower line YES ask", num: true, render: (r) => price(r.low_yes_ask) }, { label: "Higher line YES bid", num: true, render: (r) => price(r.high_yes_bid) },
+    ], mono, null, null) : null);
+  $("summary").replaceChildren();
+}
+
+function summaryTiles(rows, kind) {
+  const pos = rows.filter((r) => r.ev > 0);
+  const best = pos[0] ? pos.reduce((a, b) => (b.ev > a.ev ? b : a)) : null;
+  const avg = pos.length ? pos.reduce((s, r) => s + r.ev, 0) / pos.length : null;
+  const tile = (k, v, d) => el("div", { class: "tile" }, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }), d ? el("div", { class: "d", text: d }) : null);
+  $("summary").replaceChildren(
+    tile(kind === "props" ? "Props shown" : "Markets shown", String(rows.length), "after filters"),
+    tile("Best EV", best ? cents(best.ev) : "–", best ? (kind === "props" ? `${best.player} ${STAT_SHORT[best.stat]} ${best.threshold}+ ${best.side}` : `${best.title} ${best.side}`) : ""),
+    tile("Average EV (positive)", avg == null ? "–" : cents(avg), "per $1 contract"),
+    tile("Locked arbitrage", String((S.board.arbs || []).length), "see Arbitrage tab"),
+  );
+}
+
+function renderAbout() {
+  const p = (t) => el("p", { text: t }), li = (t) => el("li", { text: t });
+  $("view-about").replaceChildren(
+    el("h3", { text: "Player props" }),
+    el("ul", null,
+      li("Per-minute rates from recency-weighted game logs (this season, plus last season at a discount)."),
+      li("Projected minutes, trimmed for blowout risk when the spread is large."),
+      li("Game environment: Vegas implied team total for points; PBPStats pace for the rest."),
+      li("Opponent: team-level rates allowed per 100 possessions. Defense vs. position (PG/SG/SF/PF/C) is shown in the player view for reference; in backtests it did not beat the team-level adjustment, mainly because splitting each defense five ways leaves too few games per cell."),
+      li("Injuries: when rotation teammates are out, their share of points, rebounds, assists and threes is redistributed (fitted on 2025-26: players absorb about two-thirds of a proportional share)."),
+      li("Each stat gets a negative-binomial distribution whose spread comes from the player's own game-to-game variation, giving P(N+) for every ladder rung.")),
+    p("Backtest (walk-forward, 2026-27, Kalshi ladder rungs): 6-7% lower Brier score than each player's last-10 hit rate, and calibrated within about 1.5 points from 5% to 95%."),
+    el("h3", { text: "Game lines" }),
+    p("Fair value is the sportsbook line (the DraftKings moneyline with the vig removed for winners; the spread and total with fitted error widths otherwise). In backtests the closing line beat every blend with our own model, so the edge here is Kalshi drifting from the sportsbook price. Our ratings model (box-score team ratings + home court + rest + altitude + injuries) is used when no line is posted yet (grade C) and to flag games where it disagrees with the line by 4+ points, usually a sign of injury news."),
+    el("h3", { text: "Reading the board" }),
+    el("ul", null,
+      li("Edge = model probability minus the price you pay. EV = expected profit per $1 contract after Kalshi's taker fee."),
+      li("¼ Kelly = a conservative stake size as a share of bankroll. Full Kelly is too aggressive for model estimates."),
+      li("Grade A/B/C reflects data quality: sample size, minutes stability, injury status, and whether a sportsbook line exists."),
+      li("Live / started games are hidden by default: the model is pregame only.")),
+    p("Not financial advice. Kalshi prices move fast around injury news; re-check before trading."));
+  $("summary").replaceChildren();
+}
+
+function render() {
+  if (!S.board) return;
+  const t = S.tab;
+  for (const v of ["props", "games", "arbs", "about"]) $("view-" + v).hidden = v !== t;
+  $("filters").hidden = t === "about";
+  $("f-stat-wrap").hidden = t !== "props";
+  $("f-kind-wrap").hidden = t !== "games";
+  $("count-props").textContent = S.board.opportunities.filter((o) => !o.live).length;
+  $("count-games").textContent = (S.board.game_opportunities || []).filter((o) => !o.live).length;
+  $("count-arbs").textContent = (S.board.arbs || []).length;
+  if (t === "props") renderProps();
+  else if (t === "games") renderGames();
+  else if (t === "arbs") renderArbs();
+  else renderAbout();
+}
+
+/* ---------- tooltip ---------- */
+function tip(evt, title, rows) {
+  const t = $("tooltip");
+  t.replaceChildren(el("div", { class: "secondary", text: title }),
+    ...rows.map(([color, value, label]) => el("div", { class: "row" }, color ? el("span", { class: "key", style: `background:${color}` }) : null, el("strong", { text: value }), el("span", { class: "secondary", text: label }))));
+  t.hidden = false;
+  const x = Math.min(evt.clientX + 14, window.innerWidth - t.offsetWidth - 8);
+  const y = Math.min(evt.clientY + 14, window.innerHeight - t.offsetHeight - 8);
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+const hideTip = () => { $("tooltip").hidden = true; };
+
+/* ---------- charts ---------- */
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function ladderChart(ladder, currentK) {
+  // x: thresholds (categorical, evenly spaced); y: probability of YES. Model = line + dots; Kalshi = bid-ask range.
+  const W = 580, H = 220, L = 40, R = 12, T = 12, B = 30;
+  const n = ladder.length; if (!n) return el("div");
+  const x = (i) => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
+  const y = (p) => T + (1 - p) * (H - T - B);
+  const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Model probability vs Kalshi bid/ask by line" });
+  for (const g of [0, 0.25, 0.5, 0.75, 1]) {
+    s.append(svgEl("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: css("--grid"), "stroke-width": 1 }));
+    const t = svgEl("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end" }); t.textContent = (g * 100) + "%"; s.append(t);
+  }
+  const c1 = css("--series-1"), c2 = css("--series-2");
+  ladder.forEach((r, i) => {
+    const t = svgEl("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-weight": r.threshold === currentK ? "700" : "400" });
+    t.textContent = r.threshold + "+"; s.append(t);
+    if (r.yes_bid != null || r.yes_ask != null) {
+      const lo = r.yes_bid ?? 0, hi = r.yes_ask ?? 1;
+      s.append(svgEl("rect", { x: x(i) - 5, y: y(hi), width: 10, height: Math.max(2, y(lo) - y(hi)), rx: 3, fill: c2, opacity: 0.35 }));
+      s.append(svgEl("line", { x1: x(i) - 7, x2: x(i) + 7, y1: y((lo + hi) / 2), y2: y((lo + hi) / 2), stroke: c2, "stroke-width": 2, "stroke-linecap": "round" }));
+    }
+  });
+  const pts = ladder.map((r, i) => r.model == null ? null : [x(i), y(r.model)]).filter(Boolean);
+  if (pts.length > 1) s.append(svgEl("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: c1, "stroke-width": 2, "stroke-linejoin": "round" }));
+  ladder.forEach((r, i) => {
+    if (r.model != null) s.append(svgEl("circle", { cx: x(i), cy: y(r.model), r: 4.5, fill: c1, stroke: css("--surface-1"), "stroke-width": 2 }));
+    const hit = svgEl("rect", { x: x(i) - (W - L - R) / Math.max(n, 2) / 2, y: T, width: (W - L - R) / Math.max(n, 2), height: H - T - B, fill: "transparent" });
+    hit.addEventListener("pointermove", (e) => tip(e, `${r.threshold}+`, [[c1, pct(r.model, 1), "model"], [c2, `${price(r.yes_bid)} / ${price(r.yes_ask)}`, "Kalshi bid / ask"]]));
+    hit.addEventListener("pointerleave", hideTip);
+    s.append(hit);
+  });
+  return el("div", { class: "chart" },
+    el("div", { class: "legend" }, el("span", null, el("span", { class: "key", style: `background:${c1}` }), "Model P(YES)"), el("span", null, el("span", { class: "key", style: `background:${c2}` }), "Kalshi bid–ask (line = mid)")), s);
+}
+
+function recentChart(log, stat, k) {
+  // last 15 games oldest -> newest, bars = stat value, dashed line = this market's line
+  const comps = { pts: ["pts"], reb: ["reb"], ast: ["ast"], fg3m: ["fg3m"], pra: ["pts", "reb", "ast"], pr: ["pts", "reb"], pa: ["pts", "ast"], ra: ["reb", "ast"] }[stat];
+  const rows = log.filter((g) => g.min > 0).slice(0, 15).reverse().map((g) => ({ ...g, v: comps.reduce((s, c) => s + g[c], 0) }));
+  if (!rows.length) return el("div", { class: "secondary", text: "No games this season." });
+  const W = 580, H = 170, L = 32, R = 8, T = 10, B = 26;
+  const max = Math.max(k * 1.25, ...rows.map((r) => r.v)) || 1;
+  const bw = (W - L - R) / rows.length;
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${STAT_LABEL[stat]} in recent games` });
+  for (const g of [0, max / 2, max]) {
+    s.append(svgEl("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: css("--grid") }));
+    const t = svgEl("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end" }); t.textContent = Math.round(g); s.append(t);
+  }
+  const c1 = css("--series-1"), miss = css("--text-secondary");
+  rows.forEach((r, i) => {
+    const h = Math.max(1, y(0) - y(r.v));
+    const bx = L + i * bw + 1;
+    s.append(svgEl("path", { d: `M${bx},${y(0)} v${-(h - 4)} q0,-4 4,-4 h${bw - 10} q4,0 4,4 v${h - 4} z`, fill: r.v >= k ? c1 : miss, opacity: r.v >= k ? 1 : 0.4 }));
+    const t = svgEl("text", { x: bx + (bw - 2) / 2, y: H - 8, "text-anchor": "middle" }); t.textContent = (r.opp || "").slice(0, 4); s.append(t);
+    const hit = svgEl("rect", { x: L + i * bw, y: T, width: bw, height: H - T - B, fill: "transparent" });
+    hit.addEventListener("pointermove", (e) => tip(e, `${(r.date || "").slice(0, 10)} ${r.home ? "vs" : "@"} ${r.opp}`, [[r.v >= k ? c1 : miss, String(r.v), STAT_SHORT[stat]], [null, r.min.toFixed(0), "min"]]));
+    hit.addEventListener("pointerleave", hideTip);
+    s.append(hit);
+  });
+  s.append(svgEl("line", { x1: L, x2: W - R, y1: y(k - 0.5), y2: y(k - 0.5), stroke: css("--series-2"), "stroke-width": 2, "stroke-dasharray": "5 4" }));
+  return el("div", { class: "chart" },
+    el("div", { class: "legend" }, el("span", null, el("span", { class: "key", style: `background:${c1}` }), `Cleared ${k}+`),
+      el("span", null, el("span", { class: "key", style: `background:${miss};opacity:.4` }), "Missed"),
+      el("span", null, el("span", { class: "key", style: `background:${css("--series-2")}` }), "Line")), s);
+}
+
+/* ---------- drawer ---------- */
+function openDrawer(...content) {
+  $("drawer-body").replaceChildren(...content.filter((c) => c != null && c !== false));
+  $("drawer").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false"); $("scrim").hidden = false;
+  $("drawer").scrollTop = 0;
+}
+function closeDrawer() { $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true"); $("scrim").hidden = true; hideTip(); }
+const kv = (pairs) => el("div", { class: "kv" }, pairs.map(([k, v]) => el("div", null, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }))));
+
+function openProp(o) {
+  const player = S.board.players[o.player_id] || { log: [] };
+  const ladder = S.board.ladders[o.ladder_key] || [];
+  const q = encodeURIComponent(o.player);
+  openDrawer(
+    el("h2", { text: o.player }),
+    el("div", { class: "meta" }, `${o.team} ${o.home ? "vs" : "@"} ${o.opp} · ${timeShort(o.game_time)}`, player.injury ? ` · Injury: ${player.injury}` : "",
+      o.spread != null ? ` · Spread ${signed(o.spread)} · Total ${o.total}` : " · No Vegas line yet"),
+    kv([
+      ["Market", `${STAT_LABEL[o.stat]} ${o.threshold}+`], ["Best bet", `${o.side} @ ${price(o.price)}`],
+      ["Model P(YES)", pct(o.model_prob, 1)], ["EV per $1", cents(o.ev)],
+      ["Projection", `${o.proj_mean.toFixed(1)} (median ${o.proj_median})`], ["Minutes", o.proj_minutes.toFixed(1)],
+      ["Environment", signed(100 * (o.env_mult - 1), 1) + "%"], ["Teammates out", signed(100 * (o.usage_mult || 0), 1) + "%"],
+      ["Hit rate L10", pct(o.hit_l10)], ["Hit rate season", `${pct(o.hit_season)} (${o.games} g)`],
+    ]),
+    o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
+    el("h3", { text: "Ladder: model vs Kalshi" }), ladderChart(ladder, o.threshold),
+    el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Line", "Model", "Bid", "Ask", "Model − ask"].map((h) => el("th", { text: h })))),
+      el("tbody", null, ladder.map((r) => el("tr", null, el("td", { text: r.threshold + "+" }), el("td", { class: "num", text: pct(r.model, 1) }),
+        el("td", { class: "num", text: price(r.yes_bid) }), el("td", { class: "num", text: price(r.yes_ask) }),
+        el("td", { class: "num " + ((r.model ?? 0) - (r.yes_ask ?? 1) > 0 ? "pos" : ""), text: r.model == null || r.yes_ask == null ? "–" : pct(r.model - r.yes_ask, 1) })))))),
+    el("h3", { text: `Recent games: ${STAT_LABEL[o.stat]}` }), recentChart(player.log, o.stat, o.threshold),
+    o.dvp ? el("h3", { text: `Defense vs. position: ${o.opp} against ${o.position}s` }) : null,
+    o.dvp ? el("p", { class: "secondary", text: "Allowed per possession vs. league average for this position (pace removed), shrunk toward average early in the season. Rank 1 = most generous of 30." +
+      (o.dvp_variant === "dvp3" || o.dvp_variant === "dvp5" ? " Used in this projection." : " Reference only: in backtests position-level splits did not beat the team-level opponent adjustment, so the projection uses team-level.") }) : null,
+    o.dvp ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Stat", "Allowed vs avg", "Rank (1 = softest)"].map((h) => el("th", { text: h })))),
+      el("tbody", null, ["pts", "reb", "ast", "fg3m"].map((st) => {
+        const d = o.dvp[st];
+        return el("tr", null, el("td", { text: STAT_LABEL[st] + (st === o.stat ? " ◂" : "") }),
+          el("td", { class: "num " + (d.factor > 1.04 ? "pos" : d.factor < 0.96 ? "neg" : ""), text: signed(100 * (d.factor - 1), 1) + "%" }),
+          el("td", { class: "num", text: d.rank ? `${d.rank} / 30` : "–" }));
+      })))) : null,
+    el("h3", { text: "Research" }),
+    el("div", { class: "links" },
+      el("a", { href: o.kalshi_url, target: "_blank", rel: "noopener", text: "Kalshi market" }),
+      el("a", { href: `https://www.basketball-reference.com/search/search.fcgi?search=${q}`, target: "_blank", rel: "noopener", text: "Basketball-Reference" }),
+      el("a", { href: `https://www.espn.com/nba/player/_/id/${o.player_id}`, target: "_blank", rel: "noopener", text: "ESPN" }),
+      el("a", { href: "https://databallr.com/", target: "_blank", rel: "noopener", text: "databallr (WOWY)" }),
+      el("a", { href: "https://craftednba.com/", target: "_blank", rel: "noopener", text: "CraftedNBA" }),
+      el("a", { href: "https://apanalytics.shinyapps.io/DARKO/", target: "_blank", rel: "noopener", text: "DARKO" })),
+    el("div", { class: "links", style: "margin-top:8px" }, el("span", { class: "secondary", text: "DvP cross-checks: " }),
+      el("a", { href: "https://hashtagbasketball.com/nba-defense-vs-position", target: "_blank", rel: "noopener", text: "Hashtag Basketball" }),
+      el("a", { href: "https://www.rotowire.com/basketball/opp-avg.php", target: "_blank", rel: "noopener", text: "RotoWire" }),
+      el("a", { href: "https://reko.bet/nba/dvp", target: "_blank", rel: "noopener", text: "Reko (last 15)" }),
+      el("a", { href: "https://bucketsbase.com/", target: "_blank", rel: "noopener", text: "BucketsBase" })),
+  );
+}
+
+function openGame(o) {
+  const same = (S.board.game_opportunities || []).filter((x) => x.game === o.game && x.kind === o.kind && x.team === o.team)
+    .sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  const [away, home] = o.game.split(" @ ");
+  const injTable = (team) => {
+    const d = (o.injury_detail || {})[team] || [];
+    if (!d.length) return el("p", { class: "secondary", text: `${team}: no significant availability changes.` });
+    return el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Player", "P(plays)", "Usual share", "Impact (pts)", "Effect"].map((h) => el("th", { text: h })))),
+      el("tbody", null, d.map((r) => el("tr", null, el("td", { text: r.player }), el("td", { class: "num", text: pct(r.p_play) }),
+        el("td", { class: "num", text: pct(r.season_share) }), el("td", { class: "num", text: r.impact.toFixed(1) }),
+        el("td", { class: "num " + (r.effect < 0 ? "neg" : "pos"), text: signed(r.effect) }))))));
+  };
+  openDrawer(
+    el("h2", { text: o.title }),
+    el("div", { class: "meta", text: `${o.game} · ${timeShort(o.game_time)} · fair value from ${o.basis}` }),
+    kv([
+      ["Best bet", `${o.side} @ ${price(o.price)}`], ["Fair P(YES)", pct(o.fair_prob, 1)], ["Model-only P(YES)", pct(o.model_prob, 1)], ["EV per $1", cents(o.ev)],
+      ["Vegas spread (home)", o.vegas_spread_home == null ? "–" : signed(o.vegas_spread_home)], ["Vegas total", o.vegas_total ?? "–"],
+      ["Model margin (home)", signed(o.model_margin_home)], ["Model total", o.model_total.toFixed(1)],
+      ["Rest (days)", `${away} ${o.rest_away ?? "–"} · ${home} ${o.rest_home ?? "–"}`],
+      ["Situational", `${signed(o.situational_margin)} margin · ${signed(o.situational_total)} total`],
+    ]),
+    o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
+    el("h3", { text: "Availability vs. the games the ratings were built on" }), injTable(away), injTable(home),
+    same.length > 1 ? el("h3", { text: "Ladder" }) : null,
+    same.length > 1 ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Market", "Fair", "Bid", "Ask", "Best", "EV"].map((h) => el("th", { text: h })))),
+      el("tbody", null, same.map((r) => el("tr", null, el("td", { text: r.title }), el("td", { class: "num", text: pct(r.fair_prob, 1) }),
+        el("td", { class: "num", text: price(r.yes_bid) }), el("td", { class: "num", text: price(r.yes_ask) }),
+        el("td", { text: `${r.side} ${price(r.price)}` }), el("td", { class: "num " + (r.ev > 0 ? "pos" : "neg"), text: cents(r.ev) })))))) : null,
+  );
+}
+
+/* ---------- wiring ---------- */
+function themeLabel() {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("theme").textContent = dark ? "Light" : "Dark";
+}
+document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+  if (S.minEv[S.tab] !== undefined) S.minEv[S.tab] = $("f-ev").value;
+  S.tab = b.dataset.tab;
+  if (S.minEv[S.tab] !== undefined) $("f-ev").value = S.minEv[S.tab];
+  document.querySelectorAll(".tab").forEach((x) => { x.classList.toggle("active", x === b); x.setAttribute("aria-selected", x === b); });
+  try { localStorage.setItem("tab", S.tab); } catch {}
+  render();
+}));
+["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-live"].forEach((id) => $(id).addEventListener("change", render));
+$("f-q").addEventListener("input", render);
+$("refresh").addEventListener("click", async () => { $("status-text").textContent = "Refreshing…"; await fetch("/api/refresh", { method: "POST" }); setTimeout(load, 8000); });
+$("drawer-close").addEventListener("click", closeDrawer);
+$("scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+$("theme").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("theme", document.documentElement.dataset.theme); } catch {}
+  themeLabel();
+  render();
+});
+try {
+  const th = localStorage.getItem("theme"); if (th) document.documentElement.dataset.theme = th;
+  const tb = localStorage.getItem("tab"); if (tb) document.querySelector(`.tab[data-tab="${tb}"]`)?.click();
+} catch {}
+themeLabel();
+load();
+setInterval(load, 30000);

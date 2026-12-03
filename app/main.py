@@ -1,0 +1,73 @@
+"""Web server: JSON API + static single-page front end.
+
+    uvicorn app.main:app --port 8000
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+import traceback
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .pipeline import build_board
+
+log = logging.getLogger("edge")
+REFRESH_SECONDS = int(os.environ.get("REFRESH_SECONDS", 60))
+STATIC = os.path.join(os.path.dirname(__file__), "..", "static")
+
+app = FastAPI(title="NBA Kalshi Edge")
+_state = {"board": None, "error": None, "building": False, "last_ok": 0.0}
+_lock = asyncio.Lock()
+
+
+async def _refresh() -> None:
+    async with _lock:
+        _state["building"] = True
+        try:
+            _state["board"] = await build_board()
+            _state["error"] = None
+            _state["last_ok"] = time.time()
+        except Exception as e:  # keep serving the last good board
+            _state["error"] = f"{type(e).__name__}: {e}"
+            log.error(traceback.format_exc())
+        finally:
+            _state["building"] = False
+
+
+async def _loop() -> None:
+    while True:
+        await _refresh()
+        await asyncio.sleep(REFRESH_SECONDS)
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    asyncio.create_task(_loop())
+
+
+@app.get("/api/board")
+async def board():
+    if _state["board"] is None:
+        return JSONResponse({"status": "building", "error": _state["error"]}, status_code=202)
+    return {"status": "ok", "stale_seconds": round(time.time() - _state["last_ok"]), "building": _state["building"],
+            "error": _state["error"], **_state["board"]}
+
+
+@app.post("/api/refresh")
+async def refresh():
+    if not _state["building"]:
+        asyncio.create_task(_refresh())
+    return {"status": "refreshing"}
+
+
+@app.get("/")
+async def index():
+    return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
