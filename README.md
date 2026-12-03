@@ -26,6 +26,11 @@ Outbound hosts it needs: `api.elections.kalshi.com`, `site.api.espn.com`, `site.
 `sports.core.api.espn.com` (DraftKings prop lines), `www.rotowire.com` (lineups), `api.pbpstats.com`, and
 `ntfy.sh` if alerts are on.
 
+## Themes
+
+The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
+colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser.
+
 ## Phone alerts
 
 The server can push a notification to your phone when a pregame Kalshi market reaches 4¢+ EV per contract:

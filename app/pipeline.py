@@ -261,8 +261,9 @@ async def build_board() -> dict:
         best = max(sides, key=lambda s: s.ev)
         grade, notes = _confidence(proj, rp.injury, g.total is not None, m)
         if book_p is None:
+            # the model alone is the weakest signal (backtest_book), and a missing line often means news
             notes.insert(0, "no DraftKings line: model only")
-            grade = {"A": "B"}.get(grade, grade)
+            grade = "C"
         else:
             model_side_p = model_p if best.side == "YES" else 1 - model_p
             if model_side_p < best.price:

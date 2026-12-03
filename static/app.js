@@ -262,7 +262,7 @@ function renderAbout() {
       li("Opponent: team-level rates allowed per 100 possessions. Defense vs. position (PG/SG/SF/PF/C) is shown in the player view for reference; in backtests it did not beat the team-level adjustment, mainly because splitting each defense five ways leaves too few games per cell."),
       li("Injuries: when rotation teammates are out, their share of points, rebounds, assists and threes is redistributed (fitted on 2025-26: players absorb about two-thirds of a proportional share)."),
       li("Each stat gets a negative-binomial distribution whose spread comes from the player's own game-to-game variation, giving P(N+) for every ladder rung."),
-      li("DraftKings: their player-prop prices (over/under plus the N+ milestone ladder, via ESPN) with the vig removed. Fair value = 90% DraftKings + 10% model. In a walk-forward backtest DraftKings' lines beat the model on every stat, and when the two disagreed the results sided with DraftKings, so most real edges are Kalshi lagging the sportsbook. Props with no DraftKings line are model-only and capped at grade B."),
+      li("DraftKings: their player-prop prices (over/under plus the N+ milestone ladder, via ESPN) with the vig removed. Fair value = 90% DraftKings + 10% model. In a walk-forward backtest DraftKings' lines beat the model on every stat, and when the two disagreed the results sided with DraftKings, so most real edges are Kalshi lagging the sportsbook. Props with no DraftKings line are model-only and graded C (not alerted)."),
       li("Lineups: RotoWire's expected/confirmed starting fives and play probabilities (0-100%) replace ESPN's injury statuses where RotoWire lists a player, since RotoWire updates faster.")),
     p("Backtest (walk-forward, 2026-27, Kalshi ladder rungs): 6-7% lower Brier score than each player's last-10 hit rate, and calibrated within about 1.5 points from 5% to 95%."),
     el("h3", { text: "Game lines" }),
@@ -482,10 +482,6 @@ function openGame(o) {
 }
 
 /* ---------- wiring ---------- */
-function themeLabel() {
-  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  $("theme").textContent = dark ? "Light" : "Dark";
-}
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
   if (S.minEv[S.tab] !== undefined) S.minEv[S.tab] = $("f-ev").value;
   S.tab = b.dataset.tab;
@@ -563,17 +559,42 @@ $("refresh").addEventListener("click", async () => { $("status-text").textConten
 $("drawer-close").addEventListener("click", closeDrawer);
 $("scrim").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
-$("theme").addEventListener("click", () => {
-  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = dark ? "light" : "dark";
-  try { localStorage.setItem("theme", document.documentElement.dataset.theme); } catch {}
-  themeLabel();
-  render();
-});
+function openThemes() {
+  const st = Themes.get();
+  const modeBtn = (v, label) => {
+    const b = el("button", { type: "button", "aria-pressed": String((st.mode || "auto") === v), text: label });
+    b.addEventListener("click", () => { Themes.set({ mode: v }); openThemes(); });
+    return b;
+  };
+  const swatch = (skin, name, sub, colors) => {
+    const b = el("button", { class: "sw", type: "button", "aria-pressed": String((st.skin || "classic") === skin), title: name },
+      el("span", { class: "dot", style: `background: linear-gradient(135deg, ${colors[0]} 0 50%, ${colors[1]} 50% 100%)` }),
+      el("span", null, el("span", { text: name }), sub ? el("small", { text: sub }) : null));
+    b.addEventListener("click", () => { Themes.set({ skin }); openThemes(); });
+    return b;
+  };
+  const snowBox = el("input", { type: "checkbox", id: "snow-toggle" }); snowBox.checked = st.snow !== false;
+  snowBox.addEventListener("change", () => Themes.set({ snow: snowBox.checked }));
+  const scroll = $("drawer").scrollTop;
+  openDrawer(
+    el("h2", { text: "Theme" }),
+    el("div", { class: "theme-picker" },
+      el("h3", { text: "Mode" }),
+      el("div", { class: "modes" }, modeBtn("auto", "Auto"), modeBtn("light", "Light"), modeBtn("dark", "Dark")),
+      el("h3", { text: "Seasonal" }),
+      el("div", { class: "grid" },
+        swatch("classic", "Classic", "Default colors", ["#257de0", "#f47230"]),
+        swatch("winter", "Winter", "Icy blues", ["#7fb3e0", "#eef4fa"])),
+      st.skin === "winter" ? el("label", { class: "check" }, snowBox, "Falling snow") : null,
+      el("h3", { text: "NBA teams" }),
+      el("div", { class: "grid" }, Themes.TEAMS.map(([code, name, p, s2]) => ((m) => swatch(code, m[2], m[1], [p, s2]))(name.match(/^(.*?) (Trail Blazers|\S+)$/)))),
+      el("p", { class: "secondary", style: "margin-top:14px", text: "Team themes use each team's colors only. Your choice is saved in this browser." })));
+  $("drawer").scrollTop = scroll;
+}
+$("theme").addEventListener("click", openThemes);
+window.addEventListener("themechange", () => render());
 try {
-  const th = localStorage.getItem("theme"); if (th) document.documentElement.dataset.theme = th;
   const tb = localStorage.getItem("tab"); if (tb) document.querySelector(`.tab[data-tab="${tb}"]`)?.click();
 } catch {}
-themeLabel();
 load();
 setInterval(load, 30000);
