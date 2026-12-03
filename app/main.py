@@ -74,11 +74,24 @@ async def healthz():
     return {"ok": True, "board_ready": _state["board"] is not None, "alerts": alerts.enabled()}
 
 
+@app.get("/api/alerts")
+async def alerts_config():
+    """What the sign-up panel needs: whether alerts are on, and the ntfy topic to subscribe to."""
+    return {"enabled": alerts.enabled(), "topic": alerts.TOPIC or None, "server": alerts.SERVER,
+            "min_ev": alerts.MIN_EV, "grades": sorted(alerts.GRADES)}
+
+
+_last_test = {"t": 0.0}
+
+
 @app.post("/api/test-alert")
 async def test_alert():
-    """Send one test notification to the configured ntfy topic."""
+    """Send one test notification to the configured ntfy topic (at most once a minute, since it goes to everyone)."""
     if not alerts.enabled():
         return JSONResponse({"ok": False, "error": "NTFY_TOPIC is not set"}, status_code=400)
+    if time.time() - _last_test["t"] < 60:
+        return JSONResponse({"ok": False, "error": "A test was just sent. Try again in a minute."}, status_code=429)
+    _last_test["t"] = time.time()
     r = await alerts.client().post(alerts.SERVER, json={"topic": alerts.TOPIC, "title": "NBA Kalshi Edge test",
                                                         "message": "Alerts are working.", "tags": ["basketball"]})
     return {"ok": r.status_code < 300}

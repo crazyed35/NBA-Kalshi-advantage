@@ -29,7 +29,10 @@ The server can push a notification to your phone when a pregame Kalshi market re
 1. Install the free **ntfy** app (iOS / Android) and subscribe to a hard-to-guess topic name, e.g.
    `kalshi-edge-7f3k29`. Anyone who knows the name can read it, so don't use something obvious.
 2. Set `NTFY_TOPIC` to that name (on Render: the service's **Environment** tab).
-3. Test it: `curl -X POST https://<your-site>/api/test-alert`.
+3. Test it with the **🔔 Get alerts** button on the site → **Send a test alert**.
+
+Anyone can sign up from that button: it shows the topic name, app links, a QR code and a test button (limited to
+once a minute, since a test goes to every subscriber).
 
 | Variable | Default | Purpose |
 |---|---|---|

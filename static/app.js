@@ -458,6 +458,68 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 $("f-day").addEventListener("change", () => { fillGameFilter(); render(); });
 ["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-live"].forEach((id) => $(id).addEventListener("change", render));
 $("f-q").addEventListener("input", render);
+/* ---------- alert sign-up ---------- */
+function loadQR() {
+  if (window.QRCode) return Promise.resolve(true);
+  return new Promise((res) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+    sc.onload = () => res(true); sc.onerror = () => res(false);
+    document.head.append(sc);
+  });
+}
+
+async function openAlerts() {
+  let cfg = null;
+  try { cfg = await (await fetch("/api/alerts")).json(); } catch { /* shown below */ }
+  if (!cfg || !cfg.enabled) {
+    openDrawer(el("h2", { text: "Phone alerts" }),
+      el("p", { text: "Alerts aren't switched on for this site yet. The site owner needs to set NTFY_TOPIC in the server's environment settings (on Render: the service's Environment tab). See the README." }));
+    return;
+  }
+  const url = `${cfg.server}/${cfg.topic}`;
+  const host = cfg.server.replace(/^https?:\/\//, "");
+  const status = el("p", { class: "secondary" });
+  const copyBtn = el("button", { class: "btn", type: "button", text: "Copy" });
+  copyBtn.addEventListener("click", async () => { try { await navigator.clipboard.writeText(cfg.topic); copyBtn.textContent = "Copied"; } catch { copyBtn.textContent = "Select and copy"; } });
+  const testBtn = el("button", { class: "btn", type: "button", text: "Send a test alert" });
+  testBtn.addEventListener("click", async () => {
+    testBtn.disabled = true; status.textContent = "Sending…";
+    try {
+      const r = await fetch("/api/test-alert", { method: "POST" }); const j = await r.json();
+      status.textContent = j.ok ? "Sent. It should arrive within a few seconds." : (j.error || "Couldn't send.");
+    } catch { status.textContent = "Couldn't reach the server."; }
+    setTimeout(() => { testBtn.disabled = false; }, 60000);
+  });
+  const qrBox = el("div", { class: "qr" });
+  const grades = cfg.grades.join(" and ");
+  openDrawer(
+    el("h2", { text: "Get phone alerts" }),
+    el("p", { text: `You'll get a notification when a pregame Kalshi market reaches ${Math.round(cfg.min_ev * 100)}¢+ EV per $1 contract (grades ${grades}). Tap it to open the market on Kalshi. Alerts are free and use the ntfy app; no account or email needed.` }),
+    el("div", { class: "signup" },
+      el("h3", { text: "1. Install ntfy" }),
+      el("div", { class: "actions" },
+        el("a", { class: "btn", href: "https://apps.apple.com/app/ntfy/id1625396347", target: "_blank", rel: "noopener", text: "iPhone (App Store)" }),
+        el("a", { class: "btn", href: "https://play.google.com/store/apps/details?id=io.heckel.ntfy", target: "_blank", rel: "noopener", text: "Android (Google Play)" })),
+      el("h3", { text: "2. Subscribe to this site's topic" }),
+      el("ol", null,
+        el("li", { text: "Open ntfy and tap +" }),
+        el("li", { text: "Type this topic name, then tap Subscribe:" })),
+      el("div", { class: "topic" }, el("code", { text: cfg.topic }), copyBtn),
+      host !== "ntfy.sh" ? el("p", { class: "secondary", text: `Use server ${cfg.server} (turn on "Use another server").` }) : null,
+      el("div", { class: "actions" },
+        el("a", { class: "btn primary", href: `ntfy://${host}/${cfg.topic}`, text: "Open in ntfy app" }),
+        el("a", { class: "btn", href: url, target: "_blank", rel: "noopener", text: "Or get them in this browser" })),
+      el("p", { class: "secondary", text: "\"Open in ntfy app\" works on Android once the app is installed. On iPhone, add the topic by hand as above. The browser option opens ntfy's web page, where you can allow desktop notifications." }),
+      el("h3", { text: "On a computer? Scan with your phone" }), qrBox,
+      el("h3", { text: "3. Check it works" }),
+      el("div", { class: "actions" }, testBtn), status,
+      el("p", { class: "secondary", text: "Unsubscribe any time by removing the topic in the ntfy app. Anyone with this topic name receives the same alerts." })));
+  if (await loadQR()) new window.QRCode(qrBox, { text: url, width: 160, height: 160 });
+  else qrBox.replaceWith(el("p", { class: "secondary", text: url }));
+}
+$("alerts-btn").addEventListener("click", openAlerts);
+
 $("refresh").addEventListener("click", async () => { $("status-text").textContent = "Refreshing…"; await fetch("/api/refresh", { method: "POST" }); setTimeout(load, 8000); });
 $("drawer-close").addEventListener("click", closeDrawer);
 $("scrim").addEventListener("click", closeDrawer);

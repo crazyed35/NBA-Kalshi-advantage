@@ -51,6 +51,15 @@ button, select, input { font: inherit; color: inherit; }
 .btn { border: 1px solid var(--border); background: var(--surface-1); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
 .btn.ghost { background: transparent; }
+.btn.primary { white-space: nowrap; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.signup ol { padding-left: 20px; line-height: 1.6; }
+.signup .topic { display: flex; gap: 8px; align-items: center; margin: 8px 0 4px; flex-wrap: wrap; }
+.signup code { background: var(--surface-2, rgba(127,127,127,.12)); padding: 6px 10px; border-radius: 6px; font-size: 15px; word-break: break-all; }
+.signup .qr { background: #fff; padding: 10px; border-radius: 8px; display: inline-block; margin-top: 8px; }
+.signup .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.signup .actions a.btn { text-decoration: none; color: inherit; }
+.signup .actions a.btn.primary { color: #fff; }
 
 .tabs { display: flex; gap: 4px; padding: 8px 24px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab { border: 0; background: none; padding: 10px 14px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--text-secondary); white-space: nowrap; }
