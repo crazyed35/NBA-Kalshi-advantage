@@ -15,3 +15,8 @@ services:
         value: "60"
       - key: CACHE_DIR
         value: /tmp/nba-cache
+      # Phone alerts (see README): set NTFY_TOPIC in the Render dashboard to turn them on
+      - key: NTFY_TOPIC
+        sync: false
+      - key: ALERT_MIN_EV
+        value: "0.10"

@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import alerts
 from .pipeline import build_board
 
 log = logging.getLogger("edge")
@@ -32,6 +33,9 @@ async def _refresh() -> None:
             _state["board"] = await build_board()
             _state["error"] = None
             _state["last_ok"] = time.time()
+            n = await alerts.notify(_state["board"])
+            if n:
+                log.info("sent %d alert(s)", n)
         except Exception as e:  # keep serving the last good board
             _state["error"] = f"{type(e).__name__}: {e}"
             log.error(traceback.format_exc())
@@ -67,7 +71,17 @@ async def refresh():
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True, "board_ready": _state["board"] is not None}
+    return {"ok": True, "board_ready": _state["board"] is not None, "alerts": alerts.enabled()}
+
+
+@app.post("/api/test-alert")
+async def test_alert():
+    """Send one test notification to the configured ntfy topic."""
+    if not alerts.enabled():
+        return JSONResponse({"ok": False, "error": "NTFY_TOPIC is not set"}, status_code=400)
+    r = await alerts.client().post(alerts.SERVER, json={"topic": alerts.TOPIC, "title": "NBA Kalshi Edge test",
+                                                        "message": "Alerts are working.", "tags": ["basketball"]})
+    return {"ok": r.status_code < 300}
 
 
 @app.get("/")

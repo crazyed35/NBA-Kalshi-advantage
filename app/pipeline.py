@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
+import os
 import time
 from collections import defaultdict
 from typing import Optional
 
-from . import context, dvp, espn, games as G, kalshi, pbpstats, situational, teammates
+from . import context, dvp, espn, games as G, kalshi, lineups, pbpstats, situational, sportsbook, teammates
 from .config import CURRENT_SEASON
 from .edge import best_side, find_ladder_arbs, monotonic_violations
 from .model import GameContext, matchup_context, project
@@ -58,6 +60,31 @@ def _confidence(proj, injury: Optional[str], spread_ok: bool, market) -> tuple[s
     return grade, notes
 
 
+def load_book_weight() -> float:
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "book.json")) as fh:
+            return float(json.load(fh)["weight"])
+    except (OSError, ValueError, KeyError):
+        return 0.9
+
+
+def _book_prob(bl, proj, k: int) -> Optional[float]:
+    """DraftKings' fair P(stat >= k): their milestone ladder where it covers k, else the model's distribution
+    rescaled to match their over/under line."""
+    p = bl.fair_prob(k)
+    if p is not None:
+        return p
+    if proj is None or bl.p_over is None or bl.line is None:
+        return None
+    return sportsbook.sf(sportsbook.anchored_mean(proj.mean, proj.dispersion, bl.line, bl.p_over), proj.dispersion, k)
+
+
+def _lineup_info(lp) -> Optional[dict]:
+    if not lp:
+        return None
+    return {"play_pct": lp.play_pct, "starter": lp.starter, "confirmed": lp.confirmed, "status": lp.status}
+
+
 async def build_board() -> dict:
     t0 = time.time()
     markets, game_markets, (hist_cur, hist_prior) = await asyncio.gather(
@@ -83,9 +110,17 @@ async def build_board() -> dict:
         asyncio.gather(*(espn.team_ppg(tid) for tid in team_ids.values())),
     )
     rosters = dict(zip(team_ids.keys(), rosters_list))
-    league = await pbpstats.league_table()
+    sched_games = [g for g in {espn_games[k].id: espn_games[k] for k in games_needed if k in espn_games}.values()]
+    league, lineup_data, book_list = await asyncio.gather(
+        pbpstats.league_table(), lineups.fetch(),
+        asyncio.gather(*(sportsbook.event_props(g.id) for g in sched_games), return_exceptions=True))
+    books = {}
+    for g, b in zip(sched_games, book_list):
+        if isinstance(b, dict):
+            books.update(b)
+    book_w = load_book_weight()
     ppg = dict(zip(team_ids.keys(), ppg_list))
-    tonight = context.availability(rosters, hist_cur)
+    tonight = context.availability(rosters, hist_cur, lineup_data)
     team_hist = defaultdict(list)
     for hg in hist_cur:
         team_hist[hg.home].append(hg); team_hist[hg.away].append(hg)
@@ -146,19 +181,24 @@ async def build_board() -> dict:
         proj = proj_cache[pkey]
         live = g.status != "STATUS_SCHEDULED"
 
+        bl = books.get(rp.id, {}).get(m.stat)
+        book_p = _book_prob(bl, proj, m.threshold) if bl else None
         ladders[(rp.id, m.stat, m.game_date)].append({
             "ticker": m.ticker, "threshold": m.threshold, "yes_bid": m.yes_bid, "yes_ask": m.yes_ask,
             "no_bid": m.no_bid, "no_ask": m.no_ask,
-            "model": proj.prob_at_least(m.threshold) if proj else None,
+            "model": proj.prob_at_least(m.threshold) if proj else None, "book": book_p,
         })
         if rp.id not in players_out:
             players_out[rp.id] = {
                 "id": rp.id, "name": rp.name, "team": rp.team, "position": rp.position, "injury": rp.injury,
                 "log": [r.__dict__ for r in cur[:15]],
+                "lineup": _lineup_info(lineups.lookup(lineup_data, rp.team, rp.name)),
             }
         if not proj:
             continue
-        p = proj.prob_at_least(m.threshold)
+        model_p = proj.prob_at_least(m.threshold)
+        # fair value leans on DraftKings (backtest: their lines beat the model on every stat; see backtest_book)
+        p = book_w * book_p + (1 - book_w) * model_p if book_p is not None else model_p
         # a resting NO ask isn't always published; the complement of the YES bid is the same price
         no_ask = m.no_ask if m.no_ask is not None else (1 - m.yes_bid if m.yes_bid is not None else None)
         sides = best_side(p, m.yes_ask, no_ask, m.yes_ask_size, m.yes_bid_size)
@@ -166,6 +206,25 @@ async def build_board() -> dict:
             continue
         best = max(sides, key=lambda s: s.ev)
         grade, notes = _confidence(proj, rp.injury, g.total is not None, m)
+        if book_p is None:
+            notes.insert(0, "no DraftKings line: model only")
+            grade = {"A": "B"}.get(grade, grade)
+        else:
+            model_side_p = model_p if best.side == "YES" else 1 - model_p
+            if model_side_p < best.price:
+                notes.append(f"model alone disagrees (model {model_p:.0%}, DraftKings {book_p:.0%})")
+            elif grade != "A" and model_side_p > best.price + 0.03:
+                notes.append("model and DraftKings agree")
+            if bl.line is not None and bl.open_line is not None and bl.line != bl.open_line:
+                notes.append(f"DraftKings line moved {bl.open_line:g} → {bl.line:g}")
+        lp = lineups.lookup(lineup_data, rp.team, rp.name)
+        if lp:
+            if lp.play_pct < 100:
+                notes.insert(0, f"RotoWire: {lp.play_pct}% to play" + (f" ({lp.status})" if lp.status else ""))
+            elif lp.starter and lp.confirmed:
+                notes.append("confirmed starter")
+            elif not lp.starter and lp.confirmed:
+                notes.append("not in confirmed starting five")
         if position and m.stat in dvp.STATS and live_dvp.config["variant"] in ("dvp3", "dvp5"):
             d = live_dvp.describe(ctx.opp, position)[m.stat]
             if abs(d["factor"] - 1) >= 0.08 and d["rank"]:
@@ -187,7 +246,10 @@ async def build_board() -> dict:
             "spread": spread, "total": g.total,
             "yes_bid": m.yes_bid, "yes_ask": m.yes_ask, "no_ask": no_ask,
             "market_mid": (m.yes_bid + m.yes_ask) / 2 if m.yes_bid and m.yes_ask else None,
-            "model_prob": p, "proj_mean": proj.mean, "proj_minutes": proj.minutes, "proj_median": proj.quantile(0.5),
+            "model_prob": model_p, "fair_prob": p, "book_prob": book_p, "book_weight": book_w if book_p is not None else 0,
+            "book_line": bl.line if bl else None, "book_open_line": bl.open_line if bl else None,
+            "book_over": bl.over_price if bl else None, "book_under": bl.under_price if bl else None,
+            "lineup": _lineup_info(lp), "proj_mean": proj.mean, "proj_minutes": proj.minutes, "proj_median": proj.quantile(0.5),
             "env_mult": proj.env_mult, "pace_factor": ctx.pace_factor, "usage_mult": usage_boost,
             "position": position, "dvp": live_dvp.describe(ctx.opp, position) if position else None,
             "dvp_variant": live_dvp.config["variant"], "dispersion": proj.dispersion, "games": proj.games_used,
@@ -286,7 +348,7 @@ def _game_board(game_markets, espn_games, hist_cur, hist_prior, tonight) -> list
             if abs(disagreement) >= 4:
                 notes.append(f"model differs from line by {disagreement:+.1f} pts - check for late injury news")
         out.append({
-            "ticker": m.ticker, "kind": m.kind, "title": m.title, "team": m.team, "line": m.line,
+            "ticker": m.ticker, "kalshi_url": f"https://kalshi.com/markets/{m.ticker.split('-')[0].lower()}", "kind": m.kind, "title": m.title, "team": m.team, "line": m.line,
             "game": f"{g.away} @ {g.home}", "game_time": g.date, "game_status": g.status_detail,
             "live": g.status != "STATUS_SCHEDULED",
             "vegas_spread_home": g.spread_home, "vegas_total": g.total, "ml_home": g.ml_home, "ml_away": g.ml_away,

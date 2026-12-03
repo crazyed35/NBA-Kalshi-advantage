@@ -73,3 +73,41 @@ def test_dvp_factor_direction_and_shrink():
     loose, tight = acc.snapshot(shrink=0.0), acc.snapshot(shrink=1000.0)
     assert loose.factor("A", "C", "reb") > 1.0 > loose.factor("B", "C", "reb")   # A allows more boards to centers
     assert abs(tight.factor("A", "C", "reb") - 1.0) < 0.02                        # heavy shrink -> near average
+
+
+def test_sportsbook_devig_and_ladder():
+    from app import sportsbook as S
+
+    def item(aid, name, american, total=None, target=None):
+        it = {"athlete": {"$ref": f"x/athletes/{aid}?a"}, "type": {"name": name},
+              "odds": {"american": {"value": american, "open": american}}}
+        if total is not None:
+            it["odds"]["total"] = {"value": str(total), "open": str(total)}
+        if target is not None:
+            it["current"] = {"target": {"value": target}}
+        return it
+    items = [item("1", "Total Points", "-124", 22.5), item("1", "Total Points", "-103", 22.5),
+             item("1", "Points Milestones", "-125", target=23), item("1", "Points Milestones", "+344", target=30),
+             item("1", "Points Milestones", "-315", target=15), item("1", "Points Milestones", "-182", target=20)]
+    bl = S.parse(items)["1"]["pts"]
+    assert abs(bl.p_over - 0.522) < 0.002
+    assert abs(bl.fair_prob(23) - bl.p_over) < 1e-9
+    assert bl.fair_prob(15) > bl.fair_prob(20) > bl.fair_prob(23) > bl.fair_prob(30)
+    assert bl.fair_prob(30) < 0.226          # vig removed from the one-sided +344 price
+    m = S.anchored_mean(20.0, 1.5, 22.5, 0.6)
+    assert abs(S.sf(m, 1.5, 23) - 0.6) < 1e-6
+
+
+def test_alerts_threshold_and_dedupe():
+    from app import alerts
+    alerts._sent.clear()
+    opp = {"ticker": "T1", "side": "YES", "ev": 0.12, "grade": "A", "player": "X", "threshold": 10, "stat_label": "Points",
+           "price": 0.4, "game": "A @ B", "model_prob": 0.5, "fair_prob": 0.55, "book_prob": 0.56, "live": False}
+    low = {**opp, "ticker": "T2", "ev": 0.05}
+    board = {"opportunities": [opp, low], "game_opportunities": []}
+    got = alerts.pending(board)
+    assert [c["key"] for c in got] == ["T1|YES"]
+    alerts._sent["T1|YES"] = 0.12
+    assert alerts.pending(board) == []
+    opp["ev"] = 0.18
+    assert len(alerts.pending(board)) == 1

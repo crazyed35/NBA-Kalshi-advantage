@@ -111,15 +111,17 @@ function propRows() {
 }
 
 function renderProps() {
-  const rows = sortRows(propRows(), S.sort.props).map((o) => ({ ...o, side_prob: o.side === "YES" ? o.model_prob : 1 - o.model_prob, kelly_q: o.kelly / 4 }));
+  const rows = sortRows(propRows(), S.sort.props).map((o) => ({ ...o, side_prob: o.side === "YES" ? o.fair_prob : 1 - o.fair_prob,
+    dk_side: o.book_prob == null ? null : (o.side === "YES" ? o.book_prob : 1 - o.book_prob), kelly_q: o.kelly / 4 }));
   const cols = [
     { label: "Player", key: "player", render: (r) => el("div", null, el("div", { class: "primary", text: r.player }),
         el("div", { class: "secondary" }, `${r.team} ${r.home ? "vs" : "@"} ${r.opp} · ${timeShort(r.game_time)}`, r.live ? el("span", { class: "live-tag", text: r.game_status || "LIVE" }) : null)) },
     { label: "Market", key: "threshold", render: (r) => el("span", { class: "primary", text: `${STAT_SHORT[r.stat]} ${r.threshold}+` }) },
     { label: "Bet", key: "side", render: sideCell },
-    { label: "Model", key: "side_prob", num: true, title: "Model probability for the side shown", render: (r) => pct(r.side_prob) },
+    { label: "Fair", key: "side_prob", num: true, title: "Fair probability for the side shown (mostly DraftKings, plus the model)", render: (r) => pct(r.side_prob) },
+    { label: "DK", key: "dk_side", num: true, hideSm: true, title: "DraftKings' no-vig probability for the side shown", render: (r) => r.dk_side == null ? "–" : pct(r.dk_side) },
     { label: "Proj", key: "proj_mean", num: true, hideSm: true, title: "Projected average", render: (r) => r.proj_mean.toFixed(1) },
-    { label: "Edge", key: "edge", num: true, hideSm: true, title: "Model probability minus price", render: (r) => pct(r.edge, 1) },
+    { label: "Edge", key: "edge", num: true, hideSm: true, title: "Fair probability minus price", render: (r) => pct(r.edge, 1) },
     { label: "EV / $1", key: "ev", num: true, title: "Expected profit per contract after Kalshi's taker fee", render: evCell },
     { label: "¼ Kelly", key: "kelly_q", num: true, hideSm: true, title: "Quarter-Kelly stake as share of bankroll", render: (r) => pct(r.kelly_q, 1) },
     { label: "Last 10", key: "hit_l10", hideSm: true, title: "Recent games vs this line (blue = cleared)", render: (r) => spark(r.recent, r.threshold) },
@@ -204,13 +206,16 @@ function renderAbout() {
       li("Game environment: Vegas implied team total for points; PBPStats pace for the rest."),
       li("Opponent: team-level rates allowed per 100 possessions. Defense vs. position (PG/SG/SF/PF/C) is shown in the player view for reference; in backtests it did not beat the team-level adjustment, mainly because splitting each defense five ways leaves too few games per cell."),
       li("Injuries: when rotation teammates are out, their share of points, rebounds, assists and threes is redistributed (fitted on 2025-26: players absorb about two-thirds of a proportional share)."),
-      li("Each stat gets a negative-binomial distribution whose spread comes from the player's own game-to-game variation, giving P(N+) for every ladder rung.")),
+      li("Each stat gets a negative-binomial distribution whose spread comes from the player's own game-to-game variation, giving P(N+) for every ladder rung."),
+      li("DraftKings: their player-prop prices (over/under plus the N+ milestone ladder, via ESPN) with the vig removed. Fair value = 90% DraftKings + 10% model. In a walk-forward backtest DraftKings' lines beat the model on every stat, and when the two disagreed the results sided with DraftKings, so most real edges are Kalshi lagging the sportsbook. Props with no DraftKings line are model-only and capped at grade B."),
+      li("Lineups: RotoWire's expected/confirmed starting fives and play probabilities (0-100%) replace ESPN's injury statuses where RotoWire lists a player, since RotoWire updates faster.")),
     p("Backtest (walk-forward, 2026-27, Kalshi ladder rungs): 6-7% lower Brier score than each player's last-10 hit rate, and calibrated within about 1.5 points from 5% to 95%."),
     el("h3", { text: "Game lines" }),
     p("Fair value is the sportsbook line (the DraftKings moneyline with the vig removed for winners; the spread and total with fitted error widths otherwise). In backtests the closing line beat every blend with our own model, so the edge here is Kalshi drifting from the sportsbook price. Our ratings model (box-score team ratings + home court + rest + altitude + injuries) is used when no line is posted yet (grade C) and to flag games where it disagrees with the line by 4+ points, usually a sign of injury news."),
     el("h3", { text: "Reading the board" }),
     el("ul", null,
-      li("Edge = model probability minus the price you pay. EV = expected profit per $1 contract after Kalshi's taker fee."),
+      li("Every bet listed is a Kalshi contract. DraftKings and RotoWire are only inputs to the fair price, never something to bet."),
+      li("Edge = fair probability minus the price you pay. EV = expected profit per $1 contract after Kalshi's taker fee."),
       li("¼ Kelly = a conservative stake size as a share of bankroll. Full Kelly is too aggressive for model estimates."),
       li("Grade A/B/C reflects data quality: sample size, minutes stability, injury status, and whether a sportsbook line exists."),
       li("Live / started games are hidden by default: the model is pregame only.")),
@@ -249,6 +254,8 @@ const hideTip = () => { $("tooltip").hidden = true; };
 /* ---------- charts ---------- */
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
+const fairOf = (r, w) => r.book == null ? r.model : (r.model == null ? r.book : w * r.book + (1 - w) * r.model);
+
 function ladderChart(ladder, currentK) {
   // x: thresholds (categorical, evenly spaced); y: probability of YES. Model = line + dots; Kalshi = bid-ask range.
   const W = 580, H = 220, L = 40, R = 12, T = 12, B = 30;
@@ -260,7 +267,7 @@ function ladderChart(ladder, currentK) {
     s.append(svgEl("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: css("--grid"), "stroke-width": 1 }));
     const t = svgEl("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end" }); t.textContent = (g * 100) + "%"; s.append(t);
   }
-  const c1 = css("--series-1"), c2 = css("--series-2");
+  const c1 = css("--series-1"), c2 = css("--series-2"), c3 = css("--series-3");
   ladder.forEach((r, i) => {
     const t = svgEl("text", { x: x(i), y: H - 10, "text-anchor": "middle", "font-weight": r.threshold === currentK ? "700" : "400" });
     t.textContent = r.threshold + "+"; s.append(t);
@@ -272,15 +279,18 @@ function ladderChart(ladder, currentK) {
   });
   const pts = ladder.map((r, i) => r.model == null ? null : [x(i), y(r.model)]).filter(Boolean);
   if (pts.length > 1) s.append(svgEl("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: c1, "stroke-width": 2, "stroke-linejoin": "round" }));
+  const bpts = ladder.map((r, i) => r.book == null ? null : [x(i), y(r.book)]).filter(Boolean);
+  if (bpts.length > 1) s.append(svgEl("polyline", { points: bpts.map((p) => p.join(",")).join(" "), fill: "none", stroke: c3, "stroke-width": 2, "stroke-dasharray": "5 4" }));
   ladder.forEach((r, i) => {
+    if (r.book != null) s.append(svgEl("rect", { x: x(i) - 4, y: y(r.book) - 4, width: 8, height: 8, fill: c3, stroke: css("--surface-1"), "stroke-width": 1.5, transform: `rotate(45 ${x(i)} ${y(r.book)})` }));
     if (r.model != null) s.append(svgEl("circle", { cx: x(i), cy: y(r.model), r: 4.5, fill: c1, stroke: css("--surface-1"), "stroke-width": 2 }));
     const hit = svgEl("rect", { x: x(i) - (W - L - R) / Math.max(n, 2) / 2, y: T, width: (W - L - R) / Math.max(n, 2), height: H - T - B, fill: "transparent" });
-    hit.addEventListener("pointermove", (e) => tip(e, `${r.threshold}+`, [[c1, pct(r.model, 1), "model"], [c2, `${price(r.yes_bid)} / ${price(r.yes_ask)}`, "Kalshi bid / ask"]]));
+    hit.addEventListener("pointermove", (e) => tip(e, `${r.threshold}+`, [[c3, pct(r.book, 1), "DraftKings"], [c1, pct(r.model, 1), "model"], [c2, `${price(r.yes_bid)} / ${price(r.yes_ask)}`, "Kalshi bid / ask"]]));
     hit.addEventListener("pointerleave", hideTip);
     s.append(hit);
   });
   return el("div", { class: "chart" },
-    el("div", { class: "legend" }, el("span", null, el("span", { class: "key", style: `background:${c1}` }), "Model P(YES)"), el("span", null, el("span", { class: "key", style: `background:${c2}` }), "Kalshi bid–ask (line = mid)")), s);
+    el("div", { class: "legend" }, el("span", null, el("span", { class: "key", style: `background:${c3}` }), "DraftKings P(YES)"), el("span", null, el("span", { class: "key", style: `background:${c1}` }), "Model P(YES)"), el("span", null, el("span", { class: "key", style: `background:${c2}` }), "Kalshi bid–ask (line = mid)")), s);
 }
 
 function recentChart(log, stat, k) {
@@ -334,18 +344,21 @@ function openProp(o) {
       o.spread != null ? ` · Spread ${signed(o.spread)} · Total ${o.total}` : " · No Vegas line yet"),
     kv([
       ["Market", `${STAT_LABEL[o.stat]} ${o.threshold}+`], ["Best bet", `${o.side} @ ${price(o.price)}`],
-      ["Model P(YES)", pct(o.model_prob, 1)], ["EV per $1", cents(o.ev)],
+      ["Fair P(YES)", pct(o.fair_prob, 1)], ["EV per $1", cents(o.ev)],
+      ["DraftKings P(YES)", o.book_prob == null ? "no line" : pct(o.book_prob, 1)], ["Model P(YES)", pct(o.model_prob, 1)],
+      ["DraftKings O/U", o.book_line == null ? "–" : `${o.book_line} (o ${o.book_over} / u ${o.book_under})` + (o.book_open_line != null && o.book_open_line !== o.book_line ? `, opened ${o.book_open_line}` : "")],
+      ["RotoWire", !o.lineup ? "not listed" : `${o.lineup.play_pct}% to play · ${o.lineup.starter ? "starter" : "bench"}${o.lineup.confirmed ? " (confirmed)" : " (expected)"}${o.lineup.status ? " · " + o.lineup.status : ""}`],
       ["Projection", `${o.proj_mean.toFixed(1)} (median ${o.proj_median})`], ["Minutes", o.proj_minutes.toFixed(1)],
       ["Environment", signed(100 * (o.env_mult - 1), 1) + "%"], ["Teammates out", signed(100 * (o.usage_mult || 0), 1) + "%"],
       ["Hit rate L10", pct(o.hit_l10)], ["Hit rate season", `${pct(o.hit_season)} (${o.games} g)`],
     ]),
     o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
-    el("h3", { text: "Ladder: model vs Kalshi" }), ladderChart(ladder, o.threshold),
+    el("h3", { text: "Ladder: DraftKings and model vs Kalshi" }), ladderChart(ladder, o.threshold),
     el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { class: "small-table" },
-      el("thead", null, el("tr", null, ["Line", "Model", "Bid", "Ask", "Model − ask"].map((h) => el("th", { text: h })))),
-      el("tbody", null, ladder.map((r) => el("tr", null, el("td", { text: r.threshold + "+" }), el("td", { class: "num", text: pct(r.model, 1) }),
+      el("thead", null, el("tr", null, ["Line", "DK", "Model", "Bid", "Ask", "Fair − ask"].map((h) => el("th", { text: h })))),
+      el("tbody", null, ladder.map((r) => el("tr", null, el("td", { text: r.threshold + "+" }), el("td", { class: "num", text: pct(r.book, 1) }), el("td", { class: "num", text: pct(r.model, 1) }),
         el("td", { class: "num", text: price(r.yes_bid) }), el("td", { class: "num", text: price(r.yes_ask) }),
-        el("td", { class: "num " + ((r.model ?? 0) - (r.yes_ask ?? 1) > 0 ? "pos" : ""), text: r.model == null || r.yes_ask == null ? "–" : pct(r.model - r.yes_ask, 1) })))))),
+        ((f) => el("td", { class: "num " + ((f ?? 0) - (r.yes_ask ?? 1) > 0 ? "pos" : ""), text: f == null || r.yes_ask == null ? "–" : pct(f - r.yes_ask, 1) }))(fairOf(r, o.book_weight))))))),
     el("h3", { text: `Recent games: ${STAT_LABEL[o.stat]}` }), recentChart(player.log, o.stat, o.threshold),
     o.dvp ? el("h3", { text: `Defense vs. position: ${o.opp} against ${o.position}s` }) : null,
     o.dvp ? el("p", { class: "secondary", text: "Allowed per possession vs. league average for this position (pace removed), shrunk toward average early in the season. Rank 1 = most generous of 30." +

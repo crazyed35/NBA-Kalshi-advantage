@@ -1,7 +1,7 @@
 # NBA Kalshi Edge
 
-A website that compares Kalshi's NBA markets with model probabilities and shows where the price looks wrong
-after Kalshi's taker fee.
+A website that finds mispriced Kalshi NBA markets. Every bet it lists is a Kalshi contract; DraftKings lines,
+RotoWire lineups and our own model are only used to work out the fair price.
 
 - **Player props:** points, rebounds, assists, threes, PRA, Pts+Reb, Pts+Ast, Reb+Ast.
 - **Game lines:** winner, spread and total.
@@ -19,7 +19,27 @@ The server rebuilds the board every 60 s (`REFRESH_SECONDS`) and always serves t
 `GET /api/board` returns all of it as JSON.
 
 Outbound hosts it needs: `api.elections.kalshi.com`, `site.api.espn.com`, `site.web.api.espn.com`,
-`api.pbpstats.com`.
+`sports.core.api.espn.com` (DraftKings prop lines), `www.rotowire.com` (lineups), `api.pbpstats.com`, and
+`ntfy.sh` if alerts are on.
+
+## Phone alerts
+
+The server can push a notification to your phone when a pregame Kalshi market reaches 10¢+ EV per contract:
+
+1. Install the free **ntfy** app (iOS / Android) and subscribe to a hard-to-guess topic name, e.g.
+   `kalshi-edge-7f3k29`. Anyone who knows the name can read it, so don't use something obvious.
+2. Set `NTFY_TOPIC` to that name (on Render: the service's **Environment** tab).
+3. Test it: `curl -X POST https://<your-site>/api/test-alert`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NTFY_TOPIC` | (off) | ntfy topic to publish to |
+| `ALERT_MIN_EV` | 0.10 | Minimum EV in dollars per $1 contract |
+| `ALERT_GRADES` | A,B | Grades to alert on (C = thin data or model-only) |
+| `ALERT_MAX_PER_RUN` | 5 | Cap per board refresh |
+
+Each market alerts once, and again only if its EV rises another 5¢. Alerts only go out while the server is
+awake (on Render's free plan, keep it awake with an uptime pinger).
 
 ## Host it free on Render
 
@@ -45,6 +65,8 @@ H.save_bundled(2027, asyncio.run(H.season_games(season=2027)))"`, then add 2027 
 | Defense vs. position | Computed from box scores (per possession, by role-split position); shown for reference. Backtest: did not beat team-level, so not applied (`python -m app.backtest_dvp`) | `app/dvp.py` |
 | Teammates out | Missing teammates' share of points/rebounds/assists/threes is redistributed; players absorb about 65% of a proportional share (about 45% for threes) | `app/teammates.py` |
 | Distribution | Negative binomial, with variance taken from the player's own game-to-game spread | `app/model.py` |
+| DraftKings props | Over/under and N+ milestone prices via ESPN's odds API, vig removed. Fair value = 90% DraftKings + 10% model; rungs DraftKings doesn't post are read off the model's distribution rescaled to their line | `app/sportsbook.py` |
+| Lineups | RotoWire expected/confirmed starters and play probability (0-100%), used in place of ESPN's status where listed | `app/lineups.py` |
 | Game fair value | Sportsbook line: no-vig DraftKings moneyline for winners; spread and total with normal error (13.8 / 18.1 points wide) | `app/games.py` |
 | Game model (fallback / alerts) | Team ratings from box scores + home court + rest + altitude + injuries (player impact) | `app/games.py`, `app/situational.py` |
 | Pricing | Kalshi taker fee `ceil(0.07·P·(1−P))`, EV per contract, Kelly fraction | `app/edge.py` |
@@ -54,13 +76,17 @@ H.save_bundled(2027, asyncio.run(H.season_games(season=2027)))"`, then add 2027 
 ```bash
 python -m app.backtest              # props: walk-forward, Kalshi ladder rungs, calibration by stat
 python -m app.backtest_teammates    # teammate-absence effect, fit 2025-26 / test 2026-27   (--fit saves teammates.json)
+python -m app.backtest_book         # DraftKings prop lines vs model, picks the blend weight (--fit saves book.json)
 python -m app.backtest_games        # game model, situational effects vs model and vs Vegas  (--fit saves situational.json)
 python -m pytest tests
 ```
 
 Results so far (2026-27 season, out of sample):
 
-- **Props:** 6-7% lower Brier score (a standard accuracy score for probabilities) than each player's last-10 hit
+- **DraftKings vs model (props):** even DraftKings' *opening* lines are about 2.4% more accurate (Brier) than
+  the model on every stat, and well calibrated. When they disagree, results land on DraftKings' side. Best blend:
+  90% DraftKings. So most real prop edges are Kalshi lagging the sportsbook, not the model out-predicting it.
+- **Props (model alone):** 6-7% lower Brier score (a standard accuracy score for probabilities) than each player's last-10 hit
   rate, on every stat. Calibrated within about 1.5 points from 5% to 95%.
 - **Teammates out:** when more than 10% of a team's production sat out, error dropped 4-5% on points, rebounds
   and assists.
