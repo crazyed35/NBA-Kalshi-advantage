@@ -103,7 +103,7 @@ def test_alerts_threshold_and_dedupe():
     alerts._sent.clear()
     opp = {"ticker": "T1", "side": "YES", "ev": 0.12, "grade": "A", "player": "X", "threshold": 10, "stat_label": "Points",
            "price": 0.4, "game": "A @ B", "model_prob": 0.5, "fair_prob": 0.55, "book_prob": 0.56, "live": False}
-    low = {**opp, "ticker": "T2", "ev": 0.05}
+    low = {**opp, "ticker": "T2", "ev": 0.03}
     board = {"opportunities": [opp, low], "game_opportunities": []}
     got = alerts.pending(board)
     assert [c["key"] for c in got] == ["T1|YES"]

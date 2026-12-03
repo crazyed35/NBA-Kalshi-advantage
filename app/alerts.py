@@ -1,12 +1,12 @@
 """Phone alerts for big edges, through ntfy (free push notifications: https://ntfy.sh, no account needed).
 
 Set NTFY_TOPIC to a hard-to-guess name and subscribe to the same topic in the ntfy app. After each board
-build, any pregame market whose EV is at least ALERT_MIN_EV (dollars per $1 contract, default 0.10 = 10c) and
+build, any pregame market whose EV is at least ALERT_MIN_EV (dollars per $1 contract, default 0.04 = 4c) and
 that hasn't been sent yet is pushed, at most ALERT_MAX_PER_RUN per build. A market is sent again only if its EV
-climbs another 5c above what was last sent.
+climbs another 3c above what was last sent.
 
     NTFY_TOPIC=my-secret-topic-123   (required; alerts are off without it)
-    ALERT_MIN_EV=0.10
+    ALERT_MIN_EV=0.04
     ALERT_GRADES=A,B                 (which grades to send; C = thin data or model-only, off by default)
     NTFY_SERVER=https://ntfy.sh
 """
@@ -21,11 +21,11 @@ log = logging.getLogger("edge.alerts")
 
 TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
 SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
-MIN_EV = float(os.environ.get("ALERT_MIN_EV", 0.10))
+MIN_EV = float(os.environ.get("ALERT_MIN_EV", 0.04))
 GRADES = {g.strip().upper() for g in os.environ.get("ALERT_GRADES", "A,B").split(",") if g.strip()}
 MAX_PER_RUN = int(os.environ.get("ALERT_MAX_PER_RUN", 5))
 SITE_URL = os.environ.get("RENDER_EXTERNAL_URL", "")
-REALERT_STEP = 0.05
+REALERT_STEP = 0.03
 
 _sent: dict[str, float] = {}     # market key -> EV last sent
 

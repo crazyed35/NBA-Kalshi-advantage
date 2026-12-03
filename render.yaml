@@ -19,4 +19,4 @@ services:
       - key: NTFY_TOPIC
         sync: false
       - key: ALERT_MIN_EV
-        value: "0.10"
+        value: "0.04"

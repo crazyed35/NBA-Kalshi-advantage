@@ -24,7 +24,7 @@ Outbound hosts it needs: `api.elections.kalshi.com`, `site.api.espn.com`, `site.
 
 ## Phone alerts
 
-The server can push a notification to your phone when a pregame Kalshi market reaches 10¢+ EV per contract:
+The server can push a notification to your phone when a pregame Kalshi market reaches 4¢+ EV per contract:
 
 1. Install the free **ntfy** app (iOS / Android) and subscribe to a hard-to-guess topic name, e.g.
    `kalshi-edge-7f3k29`. Anyone who knows the name can read it, so don't use something obvious.
@@ -34,11 +34,11 @@ The server can push a notification to your phone when a pregame Kalshi market re
 | Variable | Default | Purpose |
 |---|---|---|
 | `NTFY_TOPIC` | (off) | ntfy topic to publish to |
-| `ALERT_MIN_EV` | 0.10 | Minimum EV in dollars per $1 contract |
+| `ALERT_MIN_EV` | 0.04 | Minimum EV in dollars per $1 contract |
 | `ALERT_GRADES` | A,B | Grades to alert on (C = thin data or model-only) |
 | `ALERT_MAX_PER_RUN` | 5 | Cap per board refresh |
 
-Each market alerts once, and again only if its EV rises another 5¢. Alerts only go out while the server is
+Each market alerts once, and again only if its EV rises another 3¢. Alerts only go out while the server is
 awake (on Render's free plan, keep it awake with an uptime pinger).
 
 ## Host it free on Render
