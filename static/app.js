@@ -45,24 +45,45 @@ async function load() {
     S.board = j;
     const age = j.stale_seconds;
     $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
-    fillGameFilter();
+    fillDayFilter(); fillGameFilter();
     render();
   } catch (e) {
     $("status-text").textContent = "Can't reach server";
   }
 }
 
+const dayKey = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const dayLabel = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
+const clock = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
+
+function boardGames() {
+  // every game with a market: label -> tip time
+  const games = new Map();
+  for (const o of [...S.board.opportunities, ...(S.board.game_opportunities || [])]) if (!games.has(o.game)) games.set(o.game, o.game_time);
+  return games;
+}
+
+function fillDayFilter() {
+  const sel = $("f-day"), cur = sel.value;
+  const days = new Map();
+  for (const t of boardGames().values()) { const k = dayKey(t); days.set(k, (days.get(k) || 0) + 1); }
+  const keys = [...days.keys()].filter(Boolean).sort();
+  sel.replaceChildren(el("option", { value: "", text: "All days" }),
+    ...keys.map((k) => el("option", { value: k, text: `${dayLabel(k)} (${days.get(k)} game${days.get(k) === 1 ? "" : "s"})` })));
+  sel.value = days.has(cur) ? cur : "";
+}
+
 function fillGameFilter() {
-  const sel = $("f-game"), cur = sel.value;
-  const games = new Set();
-  for (const o of S.board.opportunities) games.add(o.game);
-  for (const o of S.board.game_opportunities || []) games.add(o.game);
-  sel.replaceChildren(el("option", { value: "" , text: "All games" }), ...[...games].sort().map((g) => el("option", { value: g, text: g })));
-  sel.value = games.has(cur) ? cur : "";
+  // games on the chosen day (or all), in tip-off order
+  const sel = $("f-game"), cur = sel.value, day = $("f-day").value;
+  const games = [...boardGames()].filter(([, t]) => !day || dayKey(t) === day).sort((a, b) => new Date(a[1]) - new Date(b[1]));
+  sel.replaceChildren(el("option", { value: "", text: day ? "All games that day" : "All games" }),
+    ...games.map(([g, t]) => el("option", { value: g, text: `${g} · ${day ? clock(t) : timeShort(t)}` })));
+  sel.value = games.some(([g]) => g === cur) ? cur : "";
 }
 
 function filters() {
-  return { game: $("f-game").value, stat: $("f-stat").value, kind: $("f-kind").value, ev: parseFloat($("f-ev").value),
+  return { day: $("f-day").value, game: $("f-game").value, stat: $("f-stat").value, kind: $("f-kind").value, ev: parseFloat($("f-ev").value),
            grade: $("f-grade").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
 }
 
@@ -106,7 +127,7 @@ function spark(values, k) {
 function propRows() {
   const f = filters();
   return S.board.opportunities.filter((o) =>
-    (f.live || !o.live) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev &&
+    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev &&
     f.grade.includes(o.grade) && (!f.q || (o.player + " " + o.team + " " + o.opp).toLowerCase().includes(f.q)));
 }
 
@@ -136,7 +157,7 @@ function renderProps() {
 function gameRows() {
   const f = filters();
   return (S.board.game_opportunities || []).filter((o) =>
-    (f.live || !o.live) && (!f.game || o.game === f.game) && (!f.kind || o.kind === f.kind) && o.ev >= f.ev &&
+    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.kind || o.kind === f.kind) && o.ev >= f.ev &&
     f.grade.includes(o.grade) && (!f.q || (o.game + " " + (o.team || "")).toLowerCase().includes(f.q)));
 }
 
@@ -434,6 +455,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
   try { localStorage.setItem("tab", S.tab); } catch {}
   render();
 }));
+$("f-day").addEventListener("change", () => { fillGameFilter(); render(); });
 ["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-live"].forEach((id) => $(id).addEventListener("change", render));
 $("f-q").addEventListener("input", render);
 $("refresh").addEventListener("click", async () => { $("status-text").textContent = "Refreshing…"; await fetch("/api/refresh", { method: "POST" }); setTimeout(load, 8000); });
