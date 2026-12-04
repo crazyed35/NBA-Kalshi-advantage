@@ -569,7 +569,7 @@ function shotBadge(p) {
 function pickList(lst, empty, hr, showGame) {
   return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
-        el("div", { class: "pick-who" }, el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` · ${p.game}` : ""}` })),
+        el("div", { class: "pick-who" }, TOP_KEYS.has(`${p.ticker}|${p.side}`) ? el("span", { class: "trophy", title: "One of our top 3 picks of the night" }, "🏆 ") : null, el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` · ${p.game}` : ""}` })),
         el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
       el("div", { class: "pick-bet" },
         el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
@@ -583,6 +583,7 @@ function pickList(lst, empty, hr, showGame) {
 
 const usDay = (iso) => { const t = Date.parse(iso); return isNaN(t) ? "" : new Date(t - 6 * 3600e3).toISOString().slice(0, 10); };
 
+let TOP_KEYS = new Set();
 const PICK_STATS = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["fg3m", "Threes"], ["pra", "Pts+Reb+Ast"]];
 /* One row per stat, Solid on the left and Deep shots on the right, so every stat starts on the same line on
    both sides. Stats with nothing on either side are skipped unless `keepEmpty`. */
@@ -602,6 +603,11 @@ const tHead = () => el("div", { class: "tchart head" }, el("h4", { text: "Solid 
 
 function renderPicks() {
   const f = filters();
+  {
+    const T = S.board.picks_top || {}, t0 = Date.now() - 600e3;
+    TOP_KEYS = new Set([...Object.values(T.solid || {}), ...Object.values(T.hr || {})].flat()
+      .filter((p) => Date.parse(p.game_time) > t0).map((p) => `${p.ticker}|${p.side}`));
+  }
   const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
   const cards = games.map((g) => {
     const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
@@ -632,8 +638,18 @@ function renderPicks() {
       tHead(),
       ...statRows(Object.fromEntries(PICK_STATS.map(([k]) => [k, upcoming(((PBS.solid || {})[day] || {})[k])])),
                   Object.fromEntries(PICK_STATS.map(([k]) => [k, upcoming(((PBS.hr || {})[day] || {})[k])])), true, true)));
+  const PT = S.board.picks_top || {};
+  const tDays = [...new Set([...Object.keys(PT.solid || {}), ...Object.keys(PT.hr || {})])].sort()
+    .filter((day) => games.some((g) => usDay(g.time) === day));
+  const topCards = f.game ? [] : tDays.map((day) => el("section", { class: "inj-card top-card" },
+    el("h3", null, "🏆 Top 3 of the night", el("span", { class: "secondary", text: ` · ${dayLabel(day)} · our favorites across every game` })),
+    tHead(),
+    el("div", { class: "tchart" },
+      el("div", null, el("div", { class: "sub", text: "Solid" }), pickList(upcoming((PT.solid || {})[day]), "Nothing super favorable tonight, in our opinion.", false, true)),
+      el("div", null, el("div", { class: "sub", text: "Deep shot" }), pickList(upcoming((PT.hr || {})[day]), "No deep shot worth taking tonight, in our opinion.", true, true)))));
   $("view-picks").replaceChildren(
     typeof PickLog !== "undefined" ? PickLog.section() : null,
+    ...topCards,
     ...statCards,
     el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; grouped by stat in this order: points, rebounds, assists, threes, PRA (up to two per stat on each side, per game and across the night). Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Each line's shot badge is a shot NBA players make about as often as the bet hits (legend above). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));

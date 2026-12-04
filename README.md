@@ -51,6 +51,8 @@ For each upcoming game, the **Our picks** tab lists:
   probability is flagged "hot streak, expect it to cool off". Each pick lists its reasons.
 - **Deep shots** (same stat groups, up to 2 per stat per game): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
   and the payout multiple; most lose, so stake small.
+- **🏆 Top 3 of the night:** our 3 favorite Solid picks and 3 favorite Deep shots across every game (one per
+  player, ranked by EV plus the evidence behind it). They also carry a 🏆 wherever else they appear.
 - **Best by stat:** for each night, the best 1–2 Solid picks and 1–2 Deep shots for Points, Rebounds, Assists,
   PRA and Threes across every game. When nothing qualifies it says there's nothing super favorable tonight; when
   Kalshi hasn't posted a game's props yet it says so.

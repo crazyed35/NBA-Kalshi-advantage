@@ -203,7 +203,8 @@ def test_picks_by_stat_one_or_two_per_stat():
             "proj_minutes": 30.0, "recent_min": [30.0] * 10, "price": 0.6, "fair_prob": 0.7, "book_prob": 0.7,
             "model_prob": 0.72, "stat": "pts", "game_time": "2026-12-05T00:30Z"}
     opps = [{**base, "player": f"P{i}", "player_id": str(i), "ticker": f"T{i}", "ev": 0.03 + i / 100} for i in range(4)]
-    _, by = _picks(opps, [], [{"label": "A @ B", "live": False}])
+    _, by, top = _picks(opps, [], [{"label": "A @ B", "live": False}])
+    assert [p["player"] for p in top["solid"]["2026-12-04"]] == ["P3", "P2", "P1"]
     day = by["solid"]["2026-12-04"]
     assert by["hr"] == {}
     assert [p["player"] for p in day["pts"]] == ["P3", "P2"]

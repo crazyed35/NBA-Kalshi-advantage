@@ -443,7 +443,7 @@ async def build_board() -> dict:
         "ladders": {f"{pid}|{stat}|{date}": sorted(l, key=lambda r: r["threshold"]) for (pid, stat, date), l in ladders.items()},
         "arbs": sorted(arbs, key=lambda a: -a["locked_profit"]),
         "line_gaps": line_gaps,
-        **dict(zip(("picks", "picks_by_stat"), _picks(opportunities, game_opps, games_out))),
+        **dict(zip(("picks", "picks_by_stat", "picks_top"), _picks(opportunities, game_opps, games_out))),
         "matchups": _matchups(games_out, style_rep, hist_cur, pos5),
         "monotonic_violations": mono,
         "players": players_out,
@@ -661,7 +661,8 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
                     "solid_by_stat": sb, "deep_by_stat": hb, "best_ev": lines[:5]}
         all_solid.extend(solid)
         all_longs.extend(longs)
-    return out, {"solid": _by_stat(all_solid), "hr": _by_stat(all_longs)}
+    return out, {"solid": _by_stat(all_solid), "hr": _by_stat(all_longs)}, \
+        {"solid": _top_night(all_solid), "hr": _top_night(all_longs)}
 
 
 BY_STAT = ("pts", "reb", "ast", "fg3m", "pra")      # display order
@@ -688,6 +689,30 @@ def _by_stat(solid: list) -> dict:
                 if len(res) == 2:
                     break
             out[day][st] = res
+    return out
+
+
+TOP_N = 3
+
+
+def _top_night(cands: list) -> dict:
+    """Night by night, our 3 favourite picks across every game (points/rebounds/assists/threes/PRA only, one per
+    player), ranked by the same score as everywhere else: EV plus how much independent evidence backs it."""
+    days = defaultdict(list)
+    for c in cands:
+        if c[3].get("stat") in BY_STAT:
+            days[_us_day(c[3].get("game_time") or "")].append(c)
+    out = {}
+    for day, lst in days.items():
+        res, seen = [], set()
+        for sc, sup, why, o in sorted(lst, key=lambda x: -x[0]):
+            if o["player_id"] in seen:
+                continue
+            seen.add(o["player_id"])
+            res.append(_pick_entry(o, sc, why))
+            if len(res) == TOP_N:
+                break
+        out[day] = res
     return out
 
 

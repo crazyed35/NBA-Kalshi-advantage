@@ -286,3 +286,6 @@ p.small { font-size: 12px; margin: 4px 0; }
   .shot-legend .shot { font-size: 10px; padding: 1px 5px; white-space: normal; }
   .pick-record .summary-tiles { grid-template-columns: 1fr 1fr; }
 }
+.top-card { border: 2px solid var(--accent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface-1)), var(--surface-1) 120px); }
+.top-card h3 { font-size: 17px; }
+.trophy { font-size: 13px; }
