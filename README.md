@@ -44,8 +44,11 @@ colours of any of the 30 NBA teams. Accent colours are checked for readable cont
 For each upcoming game, the **Our picks** tab lists:
 
 - **Solid picks** (up to 3, one per player): win at least 40% of the time (fair probability), EV above 0.5¢
-  after fees, and several separate signals agreeing: DraftKings' price, our model, last-10 and season hit rates,
-  the matchup, teammates out, and DraftKings line movement. Each pick lists its reasons.
+  after fees, and pass three forward-looking checks: DraftKings prices it above Kalshi; tonight's projection
+  clears the line by at least 0.25 standard deviations; and projected minutes are within 8% of the last-10
+  average (so the role that produced past results is still there). Matchup, teammates out and line movement
+  rank them further. Hit streaks never qualify a pick on their own: a streak 25+ points above tonight's fair
+  probability is flagged "hot streak, expect it to cool off". Each pick lists its reasons.
 - **Home runs** (up to 3): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
   and the payout multiple; most lose, so stake small.
 - Both need grade A or B, the player expected to play, and an edge that doesn't hinge on a teammate's status.

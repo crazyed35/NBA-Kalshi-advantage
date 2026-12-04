@@ -394,7 +394,7 @@ async def build_board() -> dict:
             "position": position, "dvp": live_dvp.describe(ctx.opp, position) if position else None,
             "dvp_variant": live_dvp.config["variant"], "dispersion": proj.dispersion, "games": proj.games_used,
             "hit_l10": proj.hit_rate(m.threshold, 10), "hit_season": proj.hit_rate(m.threshold),
-            "recent": proj.recent,
+            "recent": proj.recent, "recent_min": [round(r.min, 1) for r in cur[:10] if r.min > 0],
             "side": best.side, "price": best.price, "fee": best.fee, "edge": best.edge, "ev": best.ev,
             "roi": best.roi, "kelly": best.kelly, "size": best.size, "volume": m.volume,
             "grade": grade, "notes": notes, "injury": rp.injury,
@@ -480,32 +480,44 @@ def _style_info(stat: str, diet, tot, adj: dict, rep, opp: str) -> Optional[dict
     return out
 
 
-def _pick_reasons(o: dict) -> tuple[float, list[str]]:
-    """Support score and readable reasons for one prop. Each signal is independent of the price itself."""
+def _pick_reasons(o: dict) -> tuple[float, list[str], dict]:
+    """Support score, readable reasons and pass/fail checks for one prop.
+
+    Forward-looking evidence (what should happen tonight) is what qualifies a solid pick: DraftKings' price,
+    our projection clearing the line with room to spare, and a role (minutes) that's still there. Hit streaks
+    only explain; a streak well above what the data supports is flagged as likely to cool off."""
     yes = o["side"] == "YES"
     k, stat = o["threshold"], o["stat_label"]
     price = o["price"]
+    win_p = o["fair_prob"] if yes else 1 - o["fair_prob"]
     score, why = 0.0, []
+    checks = {"book": False, "cushion": False, "role": False}
     if o.get("book_prob") is not None:
         bp = o["book_prob"] if yes else 1 - o["book_prob"]
         if bp > price:
-            score += 1.0; why.append(f"DraftKings prices it at {bp:.0%} vs {price * 100:.0f}¢ on Kalshi")
+            score += 1.0; checks["book"] = True
+            why.append(f"DraftKings prices it at {bp:.0%} vs {price * 100:.0f}¢ on Kalshi")
     mp = o["model_prob"] if yes else 1 - o["model_prob"]
-    if mp > price + 0.02:
-        score += 1.0; why.append(f"our model agrees ({mp:.0%}; projects {o['proj_mean']:.1f} {stat})")
-    h10, hs = o.get("hit_l10"), o.get("hit_season")
-    if h10 is not None:
-        side10 = h10 if yes else 1 - h10
-        if side10 >= price + 0.1:
-            score += 0.75
-            why.append(f"recent form: {'hit' if yes else 'stayed under'} {k}+ in {round(side10 * 10)} of last 10")
-        elif side10 <= price - 0.2:
-            score -= 0.5
-    if hs is not None and (hs if yes else 1 - hs) >= price + 0.05:
-        score += 0.5; why.append(f"season: {(hs if yes else 1 - hs):.0%} of games {'over' if yes else 'under'}")
+    mean, disp = o.get("proj_mean") or 0.0, max(o.get("dispersion") or 1.0, 1.0)
+    sd = math.sqrt(max(mean * disp, 0.25))
+    z = ((mean - (k - 0.5)) if yes else ((k - 0.5) - mean)) / sd
+    if mp > price + 0.02 and z >= 0.25:
+        score += 1.0; checks["cushion"] = True
+        why.append(f"projection {mean:.1f} {stat} vs the {k}+ line: {z:.1f} standard deviations of room "
+                   f"(model {mp:.0%})")
+    rm = [m for m in (o.get("recent_min") or []) if m > 0]
+    pm = o.get("proj_minutes")
+    if rm and pm:
+        avg = sum(rm) / len(rm)
+        if (yes and pm >= 0.92 * avg) or (not yes and pm <= 1.08 * avg):
+            checks["role"] = True; score += 0.5
+            why.append(f"role holds: projected {pm:.0f} min vs {avg:.0f} avg over last {len(rm)}")
+        else:
+            why.append(f"⚠ minutes {'down' if yes else 'up'}: projected {pm:.0f} vs {avg:.0f} recently")
     mm = o.get("matchup_mult") or 1.0
     if (mm - 1) * (1 if yes else -1) >= 0.03:
-        score += 0.5; why.append(f"matchup: {o['opp']} {'gives up' if mm > 1 else 'limits'} {abs(mm - 1):.0%} {'more' if mm > 1 else ''} {stat} than average".replace("  ", " "))
+        score += 0.5
+        why.append(f"matchup: {o['opp']} {'gives up' if mm > 1 else 'limits'} {abs(mm - 1):.0%} {'more' if mm > 1 else ''} {stat} than average".replace("  ", " "))
     if o.get("style") and o["style"].get("note"):
         a = list(o["style"]["adj"].values())
         if a and (a[0] - 1) * (1 if yes else -1) > 0:
@@ -515,7 +527,21 @@ def _pick_reasons(o: dict) -> tuple[float, list[str]]:
     bl, bo = o.get("book_line"), o.get("book_open_line")
     if bl is not None and bo is not None and bl != bo and ((bl > bo) == yes):
         score += 0.5; why.append(f"DraftKings line moved {bo:g} → {bl:g}")
-    return score, why
+    # trends: context only, no credit for a streak the data doesn't back
+    h10, hs = o.get("hit_l10"), o.get("hit_season")
+    if h10 is not None:
+        side10 = h10 if yes else 1 - h10
+        verb = "hit" if yes else "stayed under"
+        if side10 >= win_p + 0.25:
+            why.append(f"⚠ hot streak: {verb} {k}+ in {round(side10 * 10)} of last 10, but tonight's data says "
+                       f"{win_p:.0%}; expect it to cool off")
+        elif side10 >= price + 0.1:
+            score += 0.25; why.append(f"recent form: {verb} {k}+ in {round(side10 * 10)} of last 10")
+        elif side10 <= price - 0.2:
+            score -= 0.5; why.append(f"recent form against it: {verb} {k}+ in only {round(side10 * 10)} of last 10")
+    if hs is not None and abs((hs if yes else 1 - hs) - win_p) <= 0.15:
+        why.append(f"season: {(hs if yes else 1 - hs):.0%} of games {'over' if yes else 'under'}, in line with tonight's {win_p:.0%}")
+    return score, why, checks
 
 
 SOLID_MIN_P = 0.40          # "solid" picks win at least this often
@@ -549,8 +575,10 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
             if o.get("status") and o["status"]["p_play"] < 0.9:
                 continue
             win_p = o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"]
-            sup, why = _pick_reasons(o)
-            if win_p >= SOLID_MIN_P and o["ev"] > 0.005 and sup >= 1.5:
+            sup, why, chk = _pick_reasons(o)
+            # solid picks need forward-looking evidence, not a streak: DraftKings agrees, the projection
+            # clears the line with room, and the player's minutes are still there
+            if win_p >= SOLID_MIN_P and o["ev"] > 0.005 and all(chk.values()):
                 solid.append((o["ev"] * 100 + 1.5 * sup, sup, why, o))
             elif HOME_RUN_MIN_P <= win_p < SOLID_MIN_P:
                 longs.append((o["ev"] * 100 + 0.75 * sup, sup, why, o))
