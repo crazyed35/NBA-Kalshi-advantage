@@ -46,6 +46,7 @@ async function load() {
     const age = j.stale_seconds;
     $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
     fillDayFilter(); fillGameFilter();
+    if (typeof PickLog !== "undefined") { PickLog.record(j); PickLog.check().then((c) => { if (c && S.tab === "picks") render(); }); }
     render();
   } catch (e) {
     $("status-text").textContent = "Can't reach server";
@@ -584,6 +585,7 @@ function renderPicks() {
       el("h4", { text: "Best EV lines" }), best);
   });
   $("view-picks").replaceChildren(
+    typeof PickLog !== "undefined" ? PickLog.section() : null,
     el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Home runs = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and three per section. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();

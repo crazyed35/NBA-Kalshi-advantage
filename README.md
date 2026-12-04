@@ -51,6 +51,11 @@ For each upcoming game, the **Our picks** tab lists:
   probability is flagged "hot streak, expect it to cool off". Each pick lists its reasons.
 - **Home runs** (up to 3): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
   and the payout multiple; most lose, so stake small.
+- **Our pick record** (top of the tab): hit rate, expected hit rate, and profit/ROI on $1 a pick after fees, for
+  Solid picks and Home runs separately (all time / 7 / 30 days), plus recent results and CSV export. Each pick is
+  logged in your browser the first time it's shown, at that price, and graded automatically from Kalshi's final
+  result. The free server's disk is wiped when it sleeps, so the record lives in the browser like My bets: it
+  only counts picks shown while the site was open there.
 - Both need grade A or B, the player expected to play, and an edge that doesn't hinge on a teammate's status.
   Games where nothing qualifies say so: passing is a pick too.
 - **Best EV lines** (top 5): the highest-EV props and game lines in that game, whatever the signals say.

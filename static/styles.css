@@ -226,3 +226,5 @@ label.inline select { max-width: 100%; }
 .chance { font-weight: 600; }
 .impact { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; margin-bottom: 2px; border: 1px solid currentColor; }
 .impact.major { color: var(--bad); } .impact.moderate { color: var(--text-primary); } .impact.minimal { color: var(--text-secondary); }
+.summary-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 6px 0; }
+.pick-record details summary { cursor: pointer; margin: 4px 0; color: var(--accent); }
