@@ -64,11 +64,13 @@
     }
     const team = TEAMS.find((t) => t[0] === st.skin);
     const b = BASE[m];
-    if (!team) return { dark, ...b, accent: readable(dark ? "#338ced" : "#257de0", b.s1, 4.5), chip: dark ? "#1d2a3a" : "#eef3fb", c1: null, c2: null, hero: "transparent" };
+    if (!team) return { dark, ...b, accent: readable(readable(dark ? "#338ced" : "#257de0", b.s1, 4.5), b.bg, 4.5), chip: dark ? "#1d2a3a" : "#eef3fb", c1: null, c2: null, hero: "transparent" };
     const [, , p, s] = team;
     // pick whichever team colour reads better on cards, then make sure it is readable
     const first = contrast(p, b.s1) >= contrast(s, b.s1) ? p : s;
-    const accent = readable(first, b.s1, 4.5);
+    // must read on cards and on the (tinted) page background, where the tabs sit
+    const pageBg = mix(b.bg, p, dark ? 0.06 : 0.04);
+    const accent = readable(readable(first, b.s1, 4.5), pageBg, 4.5);
     return {
       dark, accent,
       bg: mix(b.bg, p, dark ? 0.06 : 0.04), s1: b.s1, s2: mix(b.s2, p, dark ? 0.1 : 0.06), border: mix(b.border, p, dark ? 0.22 : 0.14),

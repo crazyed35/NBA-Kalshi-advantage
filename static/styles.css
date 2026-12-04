@@ -10,8 +10,10 @@
   --series-1: #257de0;   /* model */
   --series-2: #f47230;   /* market */
   --series-3: #1a9e8f;   /* DraftKings */
-  --good: #008a17;
-  --bad: #c63b3c;
+  --good: #007414;
+  --bad: #b83233;
+  --good-fill: #007414;   /* filled badges with white text */
+  --bad-fill: #c63b3c;
   --warn: #9a6a00;
   --grid: #ececec;
   --chip: #eef3fb;
@@ -22,7 +24,7 @@
     color-scheme: dark;
     --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
     --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
-    --series-1: #338ced; --series-2: #e76624; --series-3: #2bb5a4; --good: #0aac23; --bad: #eb6263; --warn: #d28e05;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #2bb5a4; --good: #0aac23; --bad: #eb6263; --warn: #d28e05; --good-fill: #0b7a1c; --bad-fill: #b8393a;
     --grid: #2a2a2a; --chip: #1d2a3a; --shadow: 0 8px 30px rgba(0,0,0,.5);
   }
 }
@@ -30,7 +32,7 @@
   color-scheme: dark;
   --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
   --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
-  --series-1: #338ced; --series-2: #e76624; --series-3: #2bb5a4; --good: #0aac23; --bad: #eb6263; --warn: #d28e05;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #2bb5a4; --good: #0aac23; --bad: #eb6263; --warn: #d28e05; --good-fill: #0b7a1c; --bad-fill: #b8393a;
   --grid: #2a2a2a; --chip: #1d2a3a; --shadow: 0 8px 30px rgba(0,0,0,.5);
 }
 
@@ -96,7 +98,7 @@ td .secondary { color: var(--text-secondary); font-size: 12px; }
 .pos { color: var(--good); font-weight: 600; }
 .neg { color: var(--bad); }
 .grade { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; font-weight: 700; font-size: 12px; background: var(--surface-2); }
-.grade.A { background: var(--good); color: #fff; }
+.grade.A { background: var(--good-fill); color: #fff; }
 .grade.B { background: var(--accent); color: var(--on-accent, #fff); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 360px; }
 .chip { background: var(--chip); border-radius: 999px; padding: 1px 8px; font-size: 11.5px; color: var(--text-primary); white-space: nowrap; }
@@ -194,7 +196,7 @@ a.btn.primary { color: var(--on-accent, #fff); }
 
 /* ---------- injuries ---------- */
 .inj { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .02em; padding: 1px 6px; border-radius: 5px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; border: 1px solid currentColor; }
-.inj.out { color: #fff; background: var(--bad); border-color: var(--bad); }
+.inj.out { color: #fff; background: var(--bad-fill); border-color: var(--bad-fill); }
 .inj.doubt { color: var(--bad); }
 .inj.ques { color: var(--warn); }
 .inj.prob { color: var(--text-secondary); }
