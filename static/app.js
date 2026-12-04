@@ -46,7 +46,7 @@ async function load() {
     const age = j.stale_seconds;
     $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
     fillDayFilter(); fillGameFilter();
-    if (typeof PickLog !== "undefined") { PickLog.record(j); PickLog.check().then((c) => { if (c && S.tab === "picks") render(); }); }
+    if (typeof PickLog !== "undefined") { PickLog.record(j); PickLog.check().then((c) => { if (c && (S.tab === "picks" || S.tab === "gamepicks")) render(); }); }
     render();
   } catch (e) {
     $("status-text").textContent = "Can't reach server";
@@ -299,13 +299,13 @@ function renderAbout() {
 function render() {
   if (!S.board) return;
   const t = S.tab;
-  for (const v of ["props", "picks", "games", "injuries", "matchups", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
+  for (const v of ["props", "picks", "games", "gamepicks", "injuries", "matchups", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
   $("filters").hidden = t === "about" || t === "bets";
   $("f-stat-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-side-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-ev-wrap").hidden = t === "gaps" || t === "injuries";
   $("f-inj-wrap").hidden = t !== "props";
-  const simple = t === "injuries" || t === "picks" || t === "matchups";
+  const simple = t === "injuries" || t === "picks" || t === "matchups" || t === "gamepicks";
   for (const id of ["f-stat-wrap", "f-side-wrap", "f-ev-wrap"]) if (simple) $(id).hidden = true;
   $("f-grade").parentElement.hidden = simple || t === "gaps";
   $("f-kind-wrap").hidden = t !== "games";
@@ -316,11 +316,16 @@ function render() {
   if (typeof Bets !== "undefined") $("count-bets").textContent = Bets.count() || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
   $("count-picks").textContent = Object.values(S.board.picks || {}).reduce((n, p) => n + p.favorites.length + (p.home_runs || []).length, 0) || "";
+  {
+    const now = Date.now() - 600e3;
+    $("count-gamepicks").textContent = Object.values(S.board.game_picks || {}).flatMap((d) => [...(d.solid || []), ...(d.hr || [])]).filter((p) => Date.parse(p.game_time) > now).length || "";
+  }
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
   else if (t === "gaps") renderGaps();
   else if (t === "injuries") renderInjuries();
   else if (t === "picks") renderPicks();
+  else if (t === "gamepicks") renderGamePicks();
   else if (t === "matchups") renderMatchups();
   else if (t === "arbs") renderArbs();
   else if (t === "bets") Bets.renderTab($("view-bets"), $("summary"));
@@ -653,6 +658,49 @@ function renderPicks() {
     ...statCards,
     el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; grouped by stat in this order: points, rebounds, assists, threes, PRA (up to two per stat on each side, per game and across the night). Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Each line's shot badge is a shot NBA players make about as often as the bet hits (legend above). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
+  $("summary").replaceChildren();
+}
+
+/* ---------- game picks: game lines only, solid on the left and deep shots on the right ---------- */
+const KIND_NAME = { winner: "Winner", spread: "Spread", total: "Total" };
+function gamePickList(lst, empty, hr) {
+  return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
+      el("div", { class: "pick-head" },
+        el("div", { class: "pick-who" }, el("b", { text: p.game }), el("span", { class: "secondary", text: ` · ${KIND_NAME[p.kind] || p.kind} · ${timeShort(p.game_time)}` })),
+        el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openGame(o); } }, "Details")),
+      el("div", { class: "pick-bet" },
+        el("span", { class: "side " + p.side, text: p.label }),
+        shotBadge(p.win_prob),
+        el("span", { class: "secondary", text: `buy ${p.side} at ${price(p.price)}` }),
+        el("span", { class: "chance", text: `${pct(p.win_prob)} to hit` + (hr && p.payout ? ` · pays ${p.payout}x` : "") }),
+        evCell(p), gradeCell(p)),
+      el("div", { class: "pick-meta", text: `Kalshi market: "${p.title}" · buy ${p.side}` }),
+      p.reasons.length ? el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))) : null)))
+    : el("p", { class: "secondary", text: empty });
+}
+
+function renderGamePicks() {
+  const f = filters(), now = Date.now() - 600e3;
+  const GP = S.board.game_picks || {};
+  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const labels = new Set(games.map((g) => g.label));
+  const q = (f.q || "").toLowerCase();
+  const keep = (lst) => (lst || []).filter((p) => Date.parse(p.game_time) > now && labels.has(p.game) && (!q || (p.game + " " + p.label).toLowerCase().includes(q)));
+  const days = [...new Set([...Object.keys(GP), ...games.map((g) => usDay(g.time))])].sort().filter((d) => games.some((g) => usDay(g.time) === d));
+  const cards = days.map((day) => {
+    const sl = keep((GP[day] || {}).solid), dl = keep((GP[day] || {}).hr);
+    const nGames = games.filter((g) => usDay(g.time) === day).length;
+    return el("section", { class: "inj-card" },
+      el("h3", null, dayLabel(day), el("span", { class: "secondary", text: ` · game lines across ${nGames} game${nGames === 1 ? "" : "s"}` })),
+      el("div", { class: "tchart head" }, el("h4", { text: "Solid picks · 40%+ to hit" }), el("h4", { text: "Deep shots · long shots worth a small bet" })),
+      el("div", { class: "tchart" },
+        el("div", null, el("div", { class: "sub", text: "Solid" }), gamePickList(sl, "Nothing super favorable in the game lines tonight, in our opinion.", false)),
+        el("div", null, el("div", { class: "sub", text: "Deep shot" }), gamePickList(dl, "No game-line deep shot worth taking tonight, in our opinion.", true))));
+  });
+  $("view-gamepicks").replaceChildren(...[
+    typeof PickLog !== "undefined" ? PickLog.section({ title: "Game pick record", types: [["gsolid", "Solid game picks"], ["ghr", "Game deep shots"]] }) : null,
+    ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]),
+    el("p", { class: "secondary", text: "Spreads, totals and winners only (player props are on Our picks). Solid picks win at least 40% of the time with a positive EV after Kalshi fees, DraftKings' price behind them, and our team-ratings model (ratings, rest, travel and injuries) independently agreeing with room to spare. Deep shots are 5–40% long shots that still pay more than their fair odds and that our model doesn't argue against; most of them lose, so bet small. At most one pick per game per market type, up to five per side each night. Games without a DraftKings line yet are left out until lines post. Game lines are priced very efficiently, so edges here are usually small: an empty column is a normal night." })].filter(Boolean));
   $("summary").replaceChildren();
 }
 

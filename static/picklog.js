@@ -32,6 +32,18 @@ const PickLog = (function () {
         }
       }
     }
+    // game-line picks (Game picks tab)
+    for (const day of Object.values(board.game_picks || {})) {
+      for (const [type, lst] of [["gsolid", day.solid || []], ["ghr", day.hr || []]]) {
+        for (const p of lst) {
+          const key = `${p.ticker}|${p.side}`;
+          if (have.has(key) || !(Date.parse(p.game_time) > Date.now())) continue;
+          have.add(key); added++;
+          log.unshift({ key, ticker: p.ticker, side: p.side, type, label: p.label, game: p.game, game_time: p.game_time,
+            price: p.price, win_prob: p.win_prob, ev: p.ev, grade: p.grade, first_seen: new Date().toISOString(), status: "open" });
+        }
+      }
+    }
     if (added) save();
     return added;
   }
@@ -72,37 +84,41 @@ const PickLog = (function () {
              open: log.filter((r) => r.type === type && r.status === "open").length };
   }
 
-  function section() {
+  const TYPE_NAME = { solid: "Solid", hr: "Deep shot", gsolid: "Solid", ghr: "Deep shot" };
+  function section(opts) {
+    const types = (opts && opts.types) || [["solid", "Solid picks"], ["hr", "Deep shots"]];
+    const mine = new Set(types.map((t) => t[0]));
     const pct = (x) => x == null ? "–" : Math.round(100 * x) + "%";
     const money = (x) => (x >= 0 ? "+$" : "−$") + Math.abs(x).toFixed(2);
     const box = el("section", { class: "inj-card pick-record" });
     let days = +(sessionStorage.getItem("picklog.days") || 0);
+    const title = (opts && opts.title) || "Our pick record";
     const draw = () => {
       const tile = (title, s) => el("div", { class: "tile" },
         el("div", { class: "k", text: title }),
         el("div", { class: "v", text: s.n ? `${pct(s.rate)} hit` : "–" }),
         el("div", { class: "d", text: s.n ? `${s.hits} of ${s.n} settled · we expected ${pct(s.expected)}` : `no settled picks yet${s.open ? ` · ${s.open} waiting` : ""}` }),
         s.n ? el("div", { class: "d " + (s.profit >= 0 ? "pos" : "neg"), text: `${money(s.profit)} on $1 a pick (${s.roi >= 0 ? "+" : ""}${Math.round(100 * s.roi)}% ROI, after fees)` + (s.open ? ` · ${s.open} open` : "") }) : null);
-      const recent = log.filter((r) => r.status === "won" || r.status === "lost").slice(0, 12);
+      const recent = log.filter((r) => mine.has(r.type) && (r.status === "won" || r.status === "lost")).slice(0, 12);
       const range = el("select", { onchange: (e) => { days = +e.target.value; try { sessionStorage.setItem("picklog.days", days); } catch {} draw(); } },
         [[0, "All time"], [7, "Last 7 days"], [30, "Last 30 days"]].map(([v, t]) => el("option", { value: v, selected: v === days ? "" : null, text: t })));
       box.replaceChildren(...[
         el("div", { class: "record-head" },
-          el("h3", null, "Our pick record ", el("span", { class: "secondary", text: "(this browser)" })),
+          el("h3", null, title + " ", el("span", { class: "secondary", text: "(this browser)" })),
           el("label", { class: "inline" }, "Show ", range)),
         legend(),
-        el("div", { class: "summary-tiles" }, tile("Solid picks", stats("solid", days)), tile("Deep shots", stats("hr", days))),
+        el("div", { class: "summary-tiles" }, types.map(([t, name]) => tile(name, stats(t, days)))),
         el("p", { class: "secondary small", text: "Each pick is logged the first time it appears, at that price, and graded from Kalshi's result. Hitting near \"we expected\" means our odds are honest. Judge deep shots on profit, not hit rate; give it a few hundred picks." }),
         recent.length ? el("details", null, el("summary", { text: "Recent results" }),
           el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
             el("thead", null, el("tr", null, ["Game", "Pick", "Type", "Price", "Our %", "Result"].map((h) => el("th", { text: h })))),
             el("tbody", null, recent.map((r) => el("tr", null, el("td", { text: r.game }), el("td", { text: r.label }),
-              el("td", { text: r.type === "hr" ? "Deep shot" : "Solid" }), el("td", { class: "num", text: Math.round(100 * r.price) + "¢" }),
+              el("td", { text: TYPE_NAME[r.type] || r.type }), el("td", { class: "num", text: Math.round(100 * r.price) + "¢" }),
               el("td", { class: "num", text: pct(r.win_prob) }),
               el("td", { class: r.status === "won" ? "pos" : "neg", text: r.status === "won" ? "Hit" : "Missed" }))))))) : null,
         el("div", { class: "links", style: "margin-top:6px" },
           el("button", { class: "btn small", type: "button", onclick: exportCSV }, "Export CSV"),
-          el("button", { class: "btn small ghost", type: "button", onclick: () => { if (confirm("Clear the whole pick record in this browser?")) { log = []; save(); draw(); } } }, "Reset"))].filter(Boolean));
+          el("button", { class: "btn small ghost", type: "button", onclick: () => { if (confirm("Clear this pick record in this browser?")) { log = log.filter((r) => !mine.has(r.type)); save(); draw(); } } }, "Reset"))].filter(Boolean));
     };
     draw();
     return box;

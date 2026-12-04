@@ -444,6 +444,7 @@ async def build_board() -> dict:
         "arbs": sorted(arbs, key=lambda a: -a["locked_profit"]),
         "line_gaps": line_gaps,
         **dict(zip(("picks", "picks_by_stat", "picks_top"), _picks(opportunities, game_opps, games_out))),
+        "game_picks": _game_picks(game_opps),
         "matchups": _matchups(games_out, style_rep, hist_cur, pos5),
         "action_meta": PT.action_meta(),
         "monotonic_violations": mono,
@@ -664,6 +665,118 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
         all_longs.extend(longs)
     return out, {"solid": _by_stat(all_solid), "hr": _by_stat(all_longs)}, \
         {"solid": _top_night(all_solid), "hr": _top_night(all_longs)}
+
+
+GAME_PICKS_N = 5           # per night, per section
+
+
+def game_pick_label(o: dict) -> str:
+    """Plain-English bet for a Kalshi game market and side, e.g. 'POR wins by 4+' / 'UTAH +3.5 (POR doesn't win by 4+)'."""
+    away, home = (o.get("game") or " @ ").split(" @ ")
+    team = o.get("team")
+    other = home if team == away else away
+    line, yes = o.get("line"), o["side"] == "YES"
+    if o["kind"] == "total":
+        return f"{'Over' if yes else 'Under'} {line:g} total points"
+    if o["kind"] == "winner":
+        return f"{team} wins" if yes else f"{other} wins ({team} loses)"
+    need = math.floor(line) + 1 if line is not None else None
+    return f"{team} wins by {need}+" if yes else f"{other} +{line:g} ({team} doesn't win by {need}+)"
+
+
+def _game_reasons(o: dict) -> tuple[float, list[str], dict]:
+    """Support score, reasons and checks for one game line. Solid needs DraftKings' price behind it (grade A) and
+    our ratings model independently agreeing; situational notes explain."""
+    yes = o["side"] == "YES"
+    price = o["price"]
+    win_p = o["fair_prob"] if yes else 1 - o["fair_prob"]
+    away, home = (o.get("game") or " @ ").split(" @ ")
+    why, sup = [], 0.0
+    checks = {"book": o.get("grade") == "A", "model": False}
+    if checks["book"]:
+        sup += 1.0
+        why.append(f"DraftKings prices it at {win_p:.0%} vs {price * 100:.0f}¢ on Kalshi")
+    mp = o.get("model_prob")
+    if mp is not None:
+        ms = mp if yes else 1 - mp
+        mh, mt = o.get("model_margin_home"), o.get("model_total")
+        if o["kind"] == "total" and mt is not None:
+            room = (mt - o["line"]) if yes else (o["line"] - mt)
+            proj = f"projects {mt:.0f} total points vs the {o['line']:g} line"
+        elif mh is not None:
+            tm = mh if o.get("team") == home else -mh
+            line = o.get("line") or 0.0
+            room = (tm - line) if yes else (line - tm)
+            lead = o.get("team") if tm >= 0 else (home if o.get("team") == away else away)
+            proj = f"projects {lead} by {abs(tm):.1f}" + (f" vs the {line:g}-point line" if o["kind"] == "spread" else "")
+        else:
+            room, proj = 0.0, ""
+        checks["model_p"] = ms
+        if ms > price + 0.01:
+            checks["model"] = room > 0 or win_p < SOLID_MIN_P
+            sup += 1.0 + max(min(room / 4.0, 1.0), 0.0)
+            why.append(f"our ratings model {proj}: {ms:.0%} to hit" + (f", {room:.1f} points of room" if room > 0 else f" vs {price * 100:.0f}¢"))
+        else:
+            why.append(f"⚠ our ratings model is less keen: {proj} ({ms:.0%})")
+    vs, vt = o.get("vegas_spread_home"), o.get("vegas_total")
+    if vs is not None or vt is not None:
+        bits = []
+        if vs is not None:
+            fav = home if vs <= 0 else away
+            bits.append(f"spread {fav} −{abs(vs):g}" if vs else "spread pick'em")
+        if vt is not None:
+            bits.append(f"total {vt:g}")
+        why.append("DraftKings: " + ", ".join(bits))
+    rh, ra = o.get("rest_home"), o.get("rest_away")
+    if rh is not None and ra is not None and abs(rh - ra) >= 2 and min(rh, ra) <= 1:
+        why.append(f"rest: {home} {rh} day{'s' if rh != 1 else ''}, {away} {ra} day{'s' if ra != 1 else ''}")
+    for n in o.get("notes") or []:
+        if n.startswith("model differs"):
+            continue
+        n = f"{home} {n[5:]}" if n.startswith("home ") else f"{away} {n[5:]}" if n.startswith("away ") else n
+        why.append(n.replace("altitude", f"altitude at {home}"))
+    d = o.get("disagreement")
+    if d is not None and abs(d) >= 4:
+        checks["model"] = False
+        why.append(f"⚠ model differs from the line by {d:+.1f} pts: check late injury news")
+    return sup, why, checks
+
+
+def _game_picks(game_opps: list) -> dict:
+    """Night by night: solid game-line picks (40%+ to hit, DraftKings price + our model agree) and deep shots
+    (5-40%, positive EV). One pick per game per market type; lines without a DraftKings price are left out."""
+    days = defaultdict(lambda: {"solid": [], "hr": []})
+    for o in game_opps:
+        if o.get("live") or o["ev"] <= 0 or o.get("grade") != "A":
+            continue
+        win_p = o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"]
+        sup, why, chk = _game_reasons(o)
+        mp = chk.pop("model_p", None)
+        if win_p >= SOLID_MIN_P and o["ev"] > 0.005 and all(chk.values()):
+            kind, sc = "solid", o["ev"] * 100 + 1.5 * sup
+        elif HOME_RUN_MIN_P <= win_p < SOLID_MIN_P and o["ev"] >= 0.003 and (mp is None or mp >= o["price"] - 0.02):
+            kind, sc = "hr", o["ev"] * 100 + 0.75 * sup
+        else:
+            continue
+        days[_us_day(o.get("game_time") or "")][kind].append((sc, win_p, why, o))
+    out = {}
+    for day, d in days.items():
+        out[day] = {}
+        for kind, lst in d.items():
+            res, seen = [], set()
+            for sc, win_p, why, o in sorted(lst, key=lambda x: -x[0]):
+                if (o["game"], o["kind"]) in seen:
+                    continue
+                seen.add((o["game"], o["kind"]))
+                res.append({"ticker": o["ticker"], "side": o["side"], "label": game_pick_label(o), "title": o["title"],
+                            "kind": o["kind"], "game": o["game"], "game_time": o["game_time"], "price": o["price"],
+                            "ev": o["ev"], "grade": o["grade"], "fair_prob": o["fair_prob"], "win_prob": round(win_p, 3),
+                            "payout": round(1 / o["price"], 1) if o["price"] else None, "score": round(sc, 2),
+                            "reasons": why, "kalshi_url": o.get("kalshi_url")})
+                if len(res) == GAME_PICKS_N:
+                    break
+            out[day][kind] = res
+    return out
 
 
 BY_STAT = ("pts", "reb", "ast", "fg3m", "pra")      # display order

@@ -233,3 +233,25 @@ def test_action_kind_labels():
     assert action_kind("Fade Away Jump Shot", "X misses 18-foot fadeaway") == "iso"
     assert action_kind("Turnaround Fade Away Jump Shot", "X makes 9-foot turnaround fadeaway") == "post"
     assert action_kind("Pullup Jump Shot", "X misses 14-foot pullup") is None
+
+
+def test_game_picks_rules():
+    from app.pipeline import _game_picks, game_pick_label
+    base = {"game": "BOS @ DET", "game_time": "2026-12-06T00:30Z", "live": False, "grade": "A", "notes": ["DET missing: X", "home on back-to-back"],
+            "vegas_spread_home": 2.5, "vegas_total": 207.5, "model_margin_home": -2.7, "model_total": 209.0, "rest_home": 0, "rest_away": 3,
+            "disagreement": -0.2, "kalshi_url": None}
+    solid = {**base, "ticker": "T1", "kind": "spread", "team": "DET", "line": 5.5, "title": "Detroit wins by over 5.5 points",
+             "side": "NO", "price": 0.68, "fair_prob": 0.28, "model_prob": 0.30, "ev": 0.019}
+    dup = {**solid, "ticker": "T2", "line": 3.5, "price": 0.6, "fair_prob": 0.35, "ev": 0.01}        # same game + kind
+    deep = {**base, "ticker": "T3", "kind": "total", "team": None, "line": 220.5, "title": "Over 220.5", "side": "YES",
+            "price": 0.2, "fair_prob": 0.24, "model_prob": 0.25, "ev": 0.03}
+    no_model = {**deep, "ticker": "T4", "kind": "winner", "team": "BOS", "line": None, "model_prob": 0.05}  # model argues against
+    no_line = {**solid, "ticker": "T5", "game": "A @ B", "grade": "C"}
+    out = _game_picks([solid, dup, deep, no_model, no_line])
+    day = out["2026-12-05"]
+    assert [p["ticker"] for p in day["solid"]] == ["T1"]
+    assert [p["ticker"] for p in day["hr"]] == ["T3"]
+    assert day["solid"][0]["label"] == "BOS +5.5 (DET doesn't win by 6+)"
+    assert any("DET on back-to-back" in r for r in day["solid"][0]["reasons"])
+    assert game_pick_label({**deep, "side": "NO"}) == "Under 220.5 total points"
+    assert game_pick_label({**no_model, "side": "YES"}) == "BOS wins"

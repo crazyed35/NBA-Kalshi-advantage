@@ -80,6 +80,16 @@ For each upcoming game, the **Our picks** tab lists:
 The trend signals are there to explain and rank, not because they beat the price: in backtests, DraftKings' line
 already contains most of what recent form tells you.
 
+## Game picks
+
+The **Game picks** tab (after Game lines) does the same for spreads, totals and winners, with just two sections
+per night: **Solid picks** (40%+ to hit, positive EV after fees, DraftKings' price behind it and our team-ratings
+model independently agreeing with points of room) on the left and **Deep shots** (5–40%, positive EV, our model not
+arguing against it) on the right. At most one pick per game per market type and five per side; games without a
+DraftKings line yet are left out. Each pick says the bet in plain English (e.g. "BOS +5.5 (DET doesn't win by
+6+)"), shows its shot rating and the reasons (DraftKings price, model projection, rest, injuries), and is logged
+in its own **Game pick record**. Game lines are priced efficiently, so empty columns are normal.
+
 ## Matchups and play styles
 
 The **Matchups** tab shows, for each team on the board:
