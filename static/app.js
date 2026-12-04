@@ -583,6 +583,23 @@ function pickList(lst, empty, hr, showGame) {
 
 const usDay = (iso) => { const t = Date.parse(iso); return isNaN(t) ? "" : new Date(t - 6 * 3600e3).toISOString().slice(0, 10); };
 
+const PICK_STATS = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["fg3m", "Threes"], ["pra", "Pts+Reb+Ast"]];
+/* One row per stat, Solid on the left and Deep shots on the right, so every stat starts on the same line on
+   both sides. Stats with nothing on either side are skipped unless `keepEmpty`. */
+function statRows(solidBy, deepBy, showGame, keepEmpty) {
+  const rows = PICK_STATS.map(([k, label]) => {
+    const sl = (solidBy || {})[k] || [], dl = (deepBy || {})[k] || [];
+    if (!sl.length && !dl.length && !keepEmpty) return null;
+    return el("div", { class: "stat-block" },
+      el("div", { class: "stat-name", text: label }),
+      el("div", { class: "tchart" },
+        el("div", null, el("div", { class: "sub", text: "Solid" }), pickList(sl, `Nothing super favorable for ${label.toLowerCase()} tonight, in our opinion.`, false, showGame)),
+        el("div", null, el("div", { class: "sub", text: "Deep shot" }), pickList(dl, `No ${label.toLowerCase()} deep shot worth taking tonight.`, true, showGame))));
+  }).filter(Boolean);
+  return rows;
+}
+const tHead = () => el("div", { class: "tchart head" }, el("h4", { text: "Solid picks · 40%+ to hit" }), el("h4", { text: "Deep shots · long shots worth a small bet" }));
+
 function renderPicks() {
   const f = filters();
   const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
@@ -591,8 +608,9 @@ function renderPicks() {
     const posted = S.board.opportunities.some((o) => o.game === g.label);
     if (!posted && !pk.best_ev.length) return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
       el("p", { class: "secondary", text: "Kalshi hasn't posted player props for this game yet (or DraftKings has no lines). Check back closer to the game." }));
-    const favs = pickList(pk.favorites, "Nothing super favorable in this game tonight, in our opinion: no 40%+ bet has a real edge backed by DraftKings, the projection and a steady role.", false);
-    const hrs = pickList(pk.home_runs || [], "No deep shots worth taking in this game tonight, in our opinion: no long shot is priced below its fair odds.", true);
+    const rows = statRows(pk.solid_by_stat, pk.deep_by_stat, false, false);
+    const tsec = rows.length ? [tHead(), ...rows]
+      : [el("p", { class: "secondary", text: "Nothing super favorable in this game tonight, in our opinion: no points, rebounds, assists, threes or PRA bet passes our solid or deep-shot rules." })];
     const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table best-ev" },
       el("thead", null, el("tr", null, ["Line", "Bet", "Shot", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
       el("tbody", null, pk.best_ev.map((l) => el("tr", { class: "clickable", onclick: () => { const o = findOpp(l.ticker, l.side); if (o) (l.kind === "prop" ? openProp : openGame)(o); } },
@@ -601,12 +619,9 @@ function renderPicks() {
         el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l), el("span", { class: "grade-inline" }, " ", gradeCell(l))), el("td", null, gradeCell(l)))))))
       : el("p", { class: "secondary", text: "No positive-EV lines right now." });
     return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
-      el("div", { class: "tchart" },
-        el("div", null, el("h4", { text: "Solid picks · 40%+ to hit" }), favs),
-        el("div", null, el("h4", { text: "Deep shots · long shots worth a small bet" }), hrs)),
+      ...tsec,
       el("h4", { text: "Best EV lines" }), best);
   });
-  const BY_STAT = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["pra", "Pts+Reb+Ast"], ["fg3m", "Threes"]];
   const now = Date.now();
   const PBS = S.board.picks_by_stat || {};
   const sDays = [...new Set([...Object.keys(PBS.solid || {}), ...Object.keys(PBS.hr || {})])].sort();
@@ -614,16 +629,13 @@ function renderPicks() {
   const statCards = f.game ? [] : sDays.filter((day) => games.some((g) => usDay(g.time) === day)).map((day) =>
     el("section", { class: "inj-card" },
       el("h3", null, "Best by stat", el("span", { class: "secondary", text: ` · ${dayLabel(day)} · one or two per stat across every game` })),
-      el("div", { class: "tchart head" }, el("h4", { text: "Solid · 40%+ to hit" }), el("h4", { text: "Deep shot · long shot" })),
-      BY_STAT.map(([k, label]) => el("div", { class: "stat-block" },
-        el("div", { class: "stat-name", text: label }),
-        el("div", { class: "tchart" },
-          el("div", null, el("div", { class: "sub", text: "Solid" }), pickList(upcoming(((PBS.solid || {})[day] || {})[k]), `Nothing super favorable for ${label.toLowerCase()} tonight, in our opinion.`, false, true)),
-          el("div", null, el("div", { class: "sub", text: "Deep shot" }), pickList(upcoming(((PBS.hr || {})[day] || {})[k]), `No ${label.toLowerCase()} long shot priced well enough tonight.`, true, true)))))));
+      tHead(),
+      ...statRows(Object.fromEntries(PICK_STATS.map(([k]) => [k, upcoming(((PBS.solid || {})[day] || {})[k])])),
+                  Object.fromEntries(PICK_STATS.map(([k]) => [k, upcoming(((PBS.hr || {})[day] || {})[k])])), true, true)));
   $("view-picks").replaceChildren(
     typeof PickLog !== "undefined" ? PickLog.section() : null,
     ...statCards,
-    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and five per section per game, plus one or two per stat (Points, Rebounds, Assists, PRA, Threes) across the night. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Every line is also rated as a basketball shot with about the same NBA make rate as its chance of hitting: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+), wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three (10%+), half-court heave (under 10%). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; grouped by stat in this order: points, rebounds, assists, threes, PRA (up to two per stat on each side, per game and across the night). Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Every line is also rated as a basketball shot with about the same NBA make rate as its chance of hitting: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+), wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three (10%+), half-court heave (under 10%). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();
 }

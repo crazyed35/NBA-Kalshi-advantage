@@ -632,17 +632,6 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
             elif HOME_RUN_MIN_P <= win_p < SOLID_MIN_P:
                 longs.append((o["ev"] * 100 + 0.75 * sup, sup, why, o))
 
-        def top(cands, n=3):
-            res, seen = [], set()
-            for sc, sup, why, o in sorted(cands, key=lambda x: -x[0]):
-                if o["player_id"] in seen:
-                    continue
-                seen.add(o["player_id"])
-                res.append(_pick_entry(o, sc, why))
-                if len(res) == n:
-                    break
-            return res
-
         lines = [{"kind": "prop", "ticker": o["ticker"], "label": f"{o['player']} {o['threshold']}+ {o['stat_label']}",
                   "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"], "kalshi_url": o.get("kalshi_url"),
                   "win_prob": round(o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"], 3)}
@@ -652,13 +641,31 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
                    "win_prob": round(o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"], 3) if o.get("fair_prob") is not None else None}
                   for o in game_opps if o.get("game") == lab and not o.get("live") and o["ev"] > 0]
         lines.sort(key=lambda x: -x["ev"])
-        out[lab] = {"favorites": top(solid, SOLID_PER_GAME), "home_runs": top(longs, SOLID_PER_GAME), "best_ev": lines[:5]}
+        def by_stat(cands):
+            """stat -> up to PER_STAT picks (one per player per stat), in BY_STAT order; only those stats."""
+            res = {}
+            for st in BY_STAT:
+                lst, seen = [], set()
+                for sc, sup, why, o in sorted((c for c in cands if c[3].get("stat") == st), key=lambda x: -x[0]):
+                    if o["player_id"] in seen:
+                        continue
+                    seen.add(o["player_id"])
+                    lst.append(_pick_entry(o, sc, why))
+                    if len(lst) == PER_STAT:
+                        break
+                res[st] = lst
+            return res
+
+        sb, hb = by_stat(solid), by_stat(longs)
+        out[lab] = {"favorites": [p for st in BY_STAT for p in sb[st]], "home_runs": [p for st in BY_STAT for p in hb[st]],
+                    "solid_by_stat": sb, "deep_by_stat": hb, "best_ev": lines[:5]}
         all_solid.extend(solid)
         all_longs.extend(longs)
     return out, {"solid": _by_stat(all_solid), "hr": _by_stat(all_longs)}
 
 
-BY_STAT = ("pts", "reb", "ast", "pra", "fg3m")
+BY_STAT = ("pts", "reb", "ast", "fg3m", "pra")      # display order
+PER_STAT = 2
 
 
 def _by_stat(solid: list) -> dict:

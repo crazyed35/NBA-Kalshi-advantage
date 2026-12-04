@@ -208,3 +208,17 @@ def test_picks_by_stat_one_or_two_per_stat():
     assert by["hr"] == {}
     assert [p["player"] for p in day["pts"]] == ["P3", "P2"]
     assert day["reb"] == []
+
+
+def test_per_game_picks_grouped_by_stat_in_order():
+    from app.pipeline import _picks, BY_STAT
+    base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "threshold": 10, "stat_label": "Points",
+            "team": "A", "opp": "B", "proj_mean": 16.0, "hit_l10": 0.8, "hit_season": 0.7, "dispersion": 1.2,
+            "proj_minutes": 30.0, "recent_min": [30.0] * 10, "price": 0.6, "fair_prob": 0.7, "book_prob": 0.7,
+            "model_prob": 0.72, "game_time": "2026-12-05T00:30Z"}
+    opps = [{**base, "player": f"P{i}", "player_id": str(i), "ticker": f"T{i}", "ev": 0.03 + i / 100, "stat": st}
+            for i, st in enumerate(["reb", "pts", "pts", "pts", "pr"])]
+    g = _picks(opps, [], [{"label": "A @ B", "live": False}])[0]["A @ B"]
+    assert list(g["solid_by_stat"]) == list(BY_STAT) == ["pts", "reb", "ast", "fg3m", "pra"]
+    assert [p["player"] for p in g["solid_by_stat"]["pts"]] == ["P3", "P2"]          # top 2 per stat
+    assert [p["stat"] for p in g["favorites"]] == ["pts", "pts", "reb"]              # flat list follows the order, no PR

@@ -43,13 +43,13 @@ colours of any of the 30 NBA teams. Accent colours are checked for readable cont
 
 For each upcoming game, the **Our picks** tab lists:
 
-- **Solid picks** (up to 5 per game, one per player): win at least 40% of the time (fair probability), EV above 0.5¢
+- **Solid picks** (grouped by stat: points, rebounds, assists, threes, PRA; up to 2 per stat per game): win at least 40% of the time (fair probability), EV above 0.5¢
   after fees, and pass three forward-looking checks: DraftKings prices it above Kalshi; tonight's projection
   clears the line by at least 0.25 standard deviations; and projected minutes are within 8% of the last-10
   average (so the role that produced past results is still there). Matchup, teammates out and line movement
   rank them further. Hit streaks never qualify a pick on their own: a streak 25+ points above tonight's fair
   probability is flagged "hot streak, expect it to cool off". Each pick lists its reasons.
-- **Deep shots** (up to 5 per game): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
+- **Deep shots** (same stat groups, up to 2 per stat per game): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
   and the payout multiple; most lose, so stake small.
 - **Best by stat:** for each night, the best 1–2 Solid picks and 1–2 Deep shots for Points, Rebounds, Assists,
   PRA and Threes across every game. When nothing qualifies it says there's nothing super favorable tonight; when
@@ -57,7 +57,8 @@ For each upcoming game, the **Our picks** tab lists:
 - **Shot rating:** every pick and best-EV line is labelled with a basketball shot that NBA players make about as
   often as the bet hits: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+),
   wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three
-  (10%+), half-court heave (under 10%). Solid picks sit on the left and Deep shots on the right, with Best EV
+  (10%+), half-court heave (under 10%). Solid picks sit on the left and Deep shots on the right, one row per stat
+  (points, rebounds, assists, threes, PRA) so each stat starts on the same line on both sides, with Best EV
   lines underneath.
 - **Our pick record** (top of the tab): hit rate, expected hit rate, and profit/ROI on $1 a pick after fees, for
   Solid picks and Deep shots separately (all time / 7 / 30 days), plus recent results and CSV export. Each pick is
