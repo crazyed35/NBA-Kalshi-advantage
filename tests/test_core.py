@@ -111,3 +111,40 @@ def test_alerts_threshold_and_dedupe():
     assert alerts.pending(board) == []
     opp["ev"] = 0.18
     assert len(alerts.pending(board)) == 1
+
+
+def test_shot_kind_labels():
+    from app.history import shot_kind
+    assert shot_kind("Driving Layup Shot") == "drv"
+    assert shot_kind("Alley Oop Dunk Shot") == "rim"
+    assert shot_kind("Cutting Layup Shot") == "rim"
+    assert shot_kind("Pullup Jump Shot") == "pu"
+    assert shot_kind("Driving Floating Jump Shot") == "pu"
+    assert shot_kind("Jump Shot") == "cs"
+    assert shot_kind("Layup Shot Putback") == "pb"
+    assert shot_kind("Free Throw - 1 of 2") is None
+
+
+def test_style_adjust_rewards_matching_weakness():
+    from app.playtypes import StyleTable, style_adjust
+    share = {"pts": {"rim_p": .3, "drv_p": .2, "pu_p": .2, "cs_p": .25, "pb_p": .05},
+             "ast": {"ast_rim": .45, "ast_3": .35, "ast_oth": .2}, "fg3m": {"pu3_m": .3, "cs3_m": .7}}
+    t = StyleTable({"X": {"pu_p": 1.2, "cs_p": 0.9}}, {}, {}, {}, share)
+    puller = {"pts": {"rim_p": .1, "drv_p": .1, "pu_p": .7, "cs_p": .1, "pb_p": 0}, "_ft_frac": {"x": 0.0}}
+    spotter = {"pts": {"rim_p": .1, "drv_p": .0, "pu_p": .0, "cs_p": .9, "pb_p": 0}, "_ft_frac": {"x": 0.0}}
+    assert style_adjust(t, "X", puller, "pts") > 1.05
+    assert style_adjust(t, "X", spotter, "pts") < 0.95
+    assert style_adjust(t, "Y", puller, "pts") == 1.0
+    assert style_adjust(t, "X", puller, "reb") == 1.0
+
+
+def test_picks_need_support_and_one_per_player():
+    from app.pipeline import _picks
+    base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "price": 0.5, "threshold": 10, "stat_label": "Points",
+            "team": "A", "opp": "B", "proj_mean": 14.0, "hit_l10": 0.8, "hit_season": 0.7, "fair_prob": 0.6, "ticker": "T"}
+    good = {**base, "player": "P1", "player_id": "1", "ev": 0.06, "book_prob": 0.6, "model_prob": 0.62}
+    dup = {**good, "threshold": 15, "ticker": "T2", "ev": 0.05}
+    weak = {**base, "player": "P2", "player_id": "2", "ev": 0.08, "book_prob": None, "model_prob": 0.45, "hit_l10": 0.3, "hit_season": 0.4}
+    out = _picks([good, dup, weak], [], [{"label": "A @ B", "live": False}])["A @ B"]
+    assert [f["player"] for f in out["favorites"]] == ["P1"]
+    assert out["best_ev"][0]["ev"] == 0.08

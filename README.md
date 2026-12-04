@@ -39,6 +39,40 @@ keep them safe or move devices, and **Export CSV** for a spreadsheet.
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
 colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser.
 
+## Our picks
+
+For each upcoming game, the **Our picks** tab lists:
+
+- **Favorite picks** (up to 3, one per player): positive EV after fees, grade A or B, the player expected to play,
+  and an edge that doesn't hinge on a teammate's status, ranked by EV plus how many separate signals agree:
+  DraftKings' price, our model, last-10 and season hit rates, the matchup, teammates out, and DraftKings line
+  movement. Each pick lists its reasons. Games where nothing qualifies say so: passing is a pick too.
+- **Best EV lines** (top 5): the highest-EV props and game lines in that game, whatever the signals say.
+
+The trend signals are there to explain and rank, not because they beat the price: in backtests, DraftKings' line
+already contains most of what recent form tells you.
+
+## Matchups and play styles
+
+The **Matchups** tab shows, for each team on the board:
+
+- **Defense vs position:** what PGs, SGs, SFs, PFs and Cs have put up per game against them (e.g. assists
+  allowed to centers), with the per-possession NBA rank.
+- **Defense vs shot type:** points allowed per game on rim finishes (cuts, rolls, lobs), drives, pull-ups,
+  spot-up jumpers and putbacks; pull-up vs catch-and-shoot threes; assists on rim finishes and threes.
+- **Pick-and-roll:** each offense's pick-and-roll rate and each defense's results against pick-and-roll-heavy teams.
+
+These come from ESPN play-by-play shot labels (`app/playtypes.py`). ESPN doesn't tag pick-and-roll and NBA.com's
+tracking data (which does) can't be reached from here or from Render, so the pick-and-roll rate is a proxy:
+guards' pull-ups and drives plus guard-to-big assisted rim finishes. What the tests say
+(`python -m app.backtest_playtypes`, `python -m app.backtest_dvp`):
+
+- Position splits still don't beat the team-wide opponent adjustment, so projections use team-level rates.
+- Matching a player's shot diet against the defense's weak spots is applied (weight 1.0), but it barely moves
+  accuracy (Brier 0.15030 either way). Each prop's drawer shows the shot diet and a note when it matters.
+- Pick-and-roll rate is a stable team trait (first-half vs second-half correlation 0.84); shot types allowed are
+  moderately stable (0.4–0.65); "defense vs pick-and-roll-heavy teams" is noise (≈ 0), shown for context only.
+
 ## Injuries
 
 Every prop shows the player's designation when he's on a report (OUT, D = doubtful, Q = questionable,

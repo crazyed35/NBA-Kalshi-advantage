@@ -288,7 +288,9 @@ function renderAbout() {
       li("Edge = fair probability minus the price you pay. EV = expected profit per $1 contract after Kalshi's taker fee."),
       li("¼ Kelly = a conservative stake size as a share of bankroll. Full Kelly is too aggressive for model estimates."),
       li("Grade A/B/C reflects data quality: sample size, minutes stability, injury status, and whether a sportsbook line exists."),
-      li("Live / started games are hidden by default: the model is pregame only.")),
+      li("Live / started games are hidden by default: the model is pregame only."),
+      li("Our picks: per game, up to three favorites (positive EV, grade A/B, several separate signals agreeing, with the reasons listed) and the five best-EV lines."),
+      li("Matchups: each defense vs each position (per game and NBA rank), vs each shot type, and pick-and-roll rates, built from ESPN play-by-play. Pick-and-roll is estimated from shot labels because ESPN doesn't tag it. In backtests position splits and shot-type matchups add little beyond team-level opponent numbers, so they're used lightly (shot types) or shown for context (positions).")),
     p("Not financial advice. Kalshi prices move fast around injury news; re-check before trading."));
   $("summary").replaceChildren();
 }
@@ -296,14 +298,15 @@ function renderAbout() {
 function render() {
   if (!S.board) return;
   const t = S.tab;
-  for (const v of ["props", "games", "injuries", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
+  for (const v of ["props", "picks", "games", "injuries", "matchups", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
   $("filters").hidden = t === "about" || t === "bets";
   $("f-stat-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-side-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-ev-wrap").hidden = t === "gaps" || t === "injuries";
   $("f-inj-wrap").hidden = t !== "props";
-  for (const id of ["f-stat-wrap", "f-side-wrap"]) if (t === "injuries") $(id).hidden = true;
-  $("f-grade").parentElement.hidden = t === "injuries" || t === "gaps";
+  const simple = t === "injuries" || t === "picks" || t === "matchups";
+  for (const id of ["f-stat-wrap", "f-side-wrap", "f-ev-wrap"]) if (simple) $(id).hidden = true;
+  $("f-grade").parentElement.hidden = simple || t === "gaps";
   $("f-kind-wrap").hidden = t !== "games";
   $("count-props").textContent = S.board.opportunities.filter((o) => !o.live).length;
   $("count-games").textContent = (S.board.game_opportunities || []).filter((o) => !o.live).length;
@@ -311,10 +314,13 @@ function render() {
   $("count-inj").textContent = (S.board.games || []).filter((g) => !g.live).reduce((n, g) => n + Object.values(g.injuries || {}).flat().filter((r) => r.p_play > 0.05 && r.p_play < 0.95).length, 0) || "";
   if (typeof Bets !== "undefined") $("count-bets").textContent = Bets.count() || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
+  $("count-picks").textContent = Object.values(S.board.picks || {}).reduce((n, p) => n + p.favorites.length, 0) || "";
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
   else if (t === "gaps") renderGaps();
   else if (t === "injuries") renderInjuries();
+  else if (t === "picks") renderPicks();
+  else if (t === "matchups") renderMatchups();
   else if (t === "arbs") renderArbs();
   else if (t === "bets") Bets.renderTab($("view-bets"), $("summary"));
   else renderAbout();
@@ -454,6 +460,7 @@ function openProp(o) {
           el("td", { class: "num " + (d.factor > 1.04 ? "pos" : d.factor < 0.96 ? "neg" : ""), text: signed(100 * (d.factor - 1), 1) + "%" }),
           el("td", { class: "num", text: d.rank ? `${d.rank} / 30` : "–" }));
       })))) : null,
+    styleSection(o),
     el("h3", { text: "Research" }),
     el("div", { class: "links" },
       el("a", { href: o.kalshi_url, target: "_blank", rel: "noopener", text: "Kalshi market" }),
@@ -514,6 +521,103 @@ function renderInjuries() {
   $("view-injuries").replaceChildren(
     el("p", { class: "secondary", text: "Everyone on tonight's injury reports. Status = the official designation (ESPN) or RotoWire's tag. Our call starts from RotoWire's play % (or the ESPN status) and adjusts it with the player's history: recent missed games, how often the player has been available, and back-to-back rest habits (model fitted and tested on two seasons of box scores). Boosts = teammates whose projections rise because of the player's likely absence. Refresh near tip-off: statuses change." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No games match these filters." })]));
+  $("summary").replaceChildren();
+}
+
+/* ---------- play styles ---------- */
+const rankText = (r) => r == null ? "–" : r <= 15 ? `${ordinal(r)} most` : `${ordinal(31 - r)} fewest`;
+const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"));
+const rankClass = (r) => r == null ? "" : r <= 5 ? "pos" : r >= 26 ? "neg" : "";
+
+function styleSection(o) {
+  const st = o.style;
+  if (!st || !st.diet) return null;
+  const comps = Object.keys(st.diet);
+  return el("div", null,
+    el("h3", { text: `Shot diet vs. ${o.opp}` }),
+    el("p", { class: "secondary", text: "How this player scores (from ESPN play-by-play this season and last) and how much " + o.opp + " allows of each kind. Green = a weak spot for the defense (top 5 in the NBA), red = a strength. In backtests this barely moved accuracy, so it's a small nudge on top of the team-level matchup." }),
+    ...comps.map((c) => el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, [STAT_LABEL[c] + " from", "Share", `${o.opp} allows`, "NBA rank"].map((h) => el("th", { text: h })))),
+      el("tbody", null, st.diet[c].map((r) => el("tr", null, el("td", { text: r.label }), el("td", { class: "num", text: pct(r.share) }),
+        el("td", { class: "num " + rankClass(r.rank), text: r.vs_avg == null ? "–" : signed(100 * r.vs_avg, 0) + "%" }),
+        el("td", { class: "num", text: rankText(r.rank) }))))))),
+    el("p", { class: "secondary", text: "Net shot-diet effect (this player's mix vs. a typical player's mix against " + o.opp + "): " + comps.map((c) => `${STAT_LABEL[c]} ${signed(100 * (st.adj[c] - 1), 1)}%`).join(", ") }));
+}
+
+/* ---------- our picks ---------- */
+function findOpp(ticker, side) {
+  return S.board.opportunities.find((o) => o.ticker === ticker && o.side === side) ||
+    (S.board.game_opportunities || []).find((o) => o.ticker === ticker && o.side === side);
+}
+const betText = (side, k, stat) => side === "YES" ? `OVER: ${k}+ ${stat}` : `UNDER: fewer than ${k} ${stat}`;
+
+function renderPicks() {
+  const f = filters();
+  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const cards = games.map((g) => {
+    const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
+    const favs = pk.favorites.length ? el("ol", { class: "picks" }, pk.favorites.map((p) => el("li", null,
+      el("div", { class: "pick-head" },
+        el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team} · ` }),
+        el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
+        el("span", { class: "secondary", text: ` · buy ${p.side} at ${price(p.price)} · ` }), evCell(p), " ", gradeCell(p),
+        el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
+      el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))))))
+      : el("p", { class: "secondary", text: "No strong favorite: nothing here has a real edge with several signals behind it. Pass, or see the best EV lines." });
+    const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Line", "Bet", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
+      el("tbody", null, pk.best_ev.map((l) => el("tr", { class: "clickable", onclick: () => { const o = findOpp(l.ticker, l.side); if (o) (l.kind === "prop" ? openProp : openGame)(o); } },
+        el("td", { text: l.label }), el("td", null, el("span", { class: "side " + l.side, text: l.kind === "prop" ? (l.side === "YES" ? "OVER (YES)" : "UNDER (NO)") : l.side })),
+        el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l)), el("td", null, gradeCell(l)))))))
+      : el("p", { class: "secondary", text: "No positive-EV lines right now." });
+    return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
+      el("h4", { text: "Our favorite picks" }), favs, el("h4", { text: "Best EV lines" }), best);
+  });
+  $("view-picks").replaceChildren(
+    el("p", { class: "secondary", text: "Favorites = bets with a positive EV after fees (grade A or B, player expected to play, edge not dependent on a teammate's status) where several separate signals point the same way: DraftKings' price, our model, recent and season hit rates, the matchup, teammates out, and line movement. At most one per player and three per game. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
+  $("summary").replaceChildren();
+}
+
+/* ---------- matchups ---------- */
+const POS_ORDER = ["PG", "SG", "SF", "PF", "C"];
+const SHOT_ROWS = [["rim_p", "Rim finishes (cuts, rolls, lobs)", "pts"], ["drv_p", "Drives", "pts"], ["pu_p", "Pull-ups & self-created jumpers", "pts"],
+  ["cs_p", "Spot-up jumpers", "pts"], ["pb_p", "Putbacks", "pts"], ["pu3_m", "Pull-up threes made", "3PM"], ["cs3_m", "Catch-and-shoot threes made", "3PM"],
+  ["ast_rim", "Assists on rim finishes", "AST"], ["ast_3", "Assists on threes", "AST"], ["pts", "Total points", "pts"]];
+
+function renderMatchups() {
+  const f = filters();
+  const games = (S.board.games || []).filter((g) => (f.live || !g.live) && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const M = S.board.matchups || {};
+  const teams = [...new Set(games.flatMap((g) => [g.away, g.home]))].filter((t) => M[t]);
+  if (!teams.includes(S.mTeam)) S.mTeam = teams[0];
+  const sel = el("select", { id: "m-team", onchange: (e) => { S.mTeam = e.target.value; renderMatchups(); } },
+    games.map((g) => el("optgroup", { label: g.label }, [g.away, g.home].filter((t) => M[t]).map((t) => el("option", { value: t, selected: t === S.mTeam ? "" : null, text: `${t} defense (vs ${t === g.away ? g.home : g.away})` })))));
+  const t = S.mTeam, d = M[t];
+  if (!d) { $("view-matchups").replaceChildren(el("div", { class: "table-wrap empty", text: "No games match these filters." })); return; }
+  const cell = (x) => el("td", { class: "num " + rankClass(x?.rank), title: x ? `${signed(100 * x.vs_avg, 0)}% vs average per possession` : "" }, x ? `${x.per_game} ` : "–", x ? el("span", { class: "secondary", text: `(${rankText(x.rank)})` }) : null);
+  const dvpTable = el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+    el("thead", null, el("tr", null, ["Position", "Points", "Rebounds", "Assists", "Threes"].map((h) => el("th", { text: h })))),
+    el("tbody", null, POS_ORDER.filter((p) => d.dvp[p]).map((p) => el("tr", null, el("td", { text: p }), ...["pts", "reb", "ast", "fg3m"].map((s) => cell(d.dvp[p][s])))))));
+  const shotTable = el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+    el("thead", null, el("tr", null, ["Shot type", "Allowed per game", "vs average", "NBA rank"].map((h) => el("th", { text: h })))),
+    el("tbody", null, SHOT_ROWS.map(([k, label]) => { const a = d.allowed[k]; return el("tr", null, el("td", { text: label }),
+      el("td", { class: "num", text: a.per_game }), el("td", { class: "num " + rankClass(a.rank), text: signed(100 * a.vs_avg, 0) + "%" }), el("td", { class: "num", text: rankText(a.rank) })); }))));
+  const opp = games.find((g) => g.away === t || g.home === t);
+  const oppTeam = opp ? (opp.away === t ? opp.home : opp.away) : null;
+  const od = oppTeam ? M[oppTeam] : null;
+  const vp = d.vs_pnr;
+  $("view-matchups").replaceChildren(
+    el("label", { class: "inline" }, "Team ", sel),
+    el("p", { class: "secondary", text: `What ${t}'s opponents have put up this season (${d.games} games). Per game is raw; "vs average" and rank are per possession, so pace doesn't make a defense look soft. Rank: "1st most" = the most generous defense in the NBA. Green = top 5 most allowed (good for overs), red = top 5 fewest.` }),
+    el("h3", { text: `${t} defense vs. position` }), dvpTable,
+    el("p", { class: "secondary", text: "Positions split guards into PG/SG by assist rate and forwards into SF/PF by rebound rate. In backtests these position splits did not beat the team-wide numbers (samples are small), so the projections use team-level opponent rates; this table is for context." }),
+    el("h3", { text: `${t} defense vs. shot type` }), shotTable,
+    el("h3", { text: "Pick-and-roll" }),
+    kv([[`${t} offense: pick-and-roll rate`, `${signed(100 * d.pnr_rate, 0)}% vs avg (${rankText(d.pnr_rank)})`],
+        oppTeam && od ? [`${oppTeam} offense: pick-and-roll rate`, `${signed(100 * od.pnr_rate, 0)}% vs avg (${rankText(od.pnr_rank)})`] : ["", ""],
+        [`${t} defense vs. pick-and-roll-heavy teams`, vp ? `${signed(vp.diff, 1)} pts/100 vs expected (${vp.games} games)` : "not enough games"]]),
+    el("p", { class: "secondary", text: "ESPN doesn't tag pick-and-roll (only NBA.com's tracking data does, and it can't be reached from this site), so the rate is a proxy from play-by-play: guards' pull-ups and drives plus guard-to-big assisted rim finishes, per possession. It's a stable team trait (first-half vs second-half correlation 0.84). The defense-vs-pick-and-roll-teams number is how many more points per 100 possessions this defense allowed to the more pick-and-roll-heavy half of offenses than expected; in a split-half test it was pure noise (correlation ≈ 0), so treat it as trivia, not a signal." }));
   $("summary").replaceChildren();
 }
 

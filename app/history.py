@@ -42,6 +42,80 @@ class PlayerLine:
     ftm: int
     pm: int
     pos: str = ""          # ESPN position: G / F / C
+    sh: tuple = ()         # shot styles from play-by-play, see SH_FIELDS (empty if ESPN had no plays)
+
+
+# Shot styles from ESPN play-by-play shot labels (ESPN has no pick-and-roll tag, so these are proxies):
+#   rim  = layups/dunks/alley-oops not off a drive (cuts, rolls, lobs, transition)
+#   drv  = driving or running layups/dunks          pu = self-created jumpers: pull-ups, step-backs,
+#   floaters, fadeaways, turnarounds, hooks         cs = plain jump shots (mostly catch-and-shoot)
+#   pb   = putbacks and tips
+#   ast_rim / ast_3 = assists on rim makes / threes; roll = assisted rim makes received from a guard
+#   (a roll-man proxy); ast_roll = assists given to a forward or center's rim make (a ball-handler proxy)
+SH_FIELDS = ("rim_a", "rim_m", "rim_p", "drv_a", "drv_m", "drv_p", "pu_a", "pu_m", "pu_p", "pu3_a", "pu3_m",
+             "cs_a", "cs_m", "cs_p", "cs3_a", "cs3_m", "pb_a", "pb_m", "pb_p", "ast_rim", "ast_3", "roll", "ast_roll")
+SH = {k: i for i, k in enumerate(SH_FIELDS)}
+RIM_WORDS = ("Layup", "Dunk", "Alley Oop", "Finger Roll")
+PU_WORDS = ("Pullup", "Step Back", "Float", "Fade", "Turnaround", "Hook")
+
+
+def shot_kind(label: str) -> Optional[str]:
+    if "Free Throw" in label:
+        return None
+    if "Putback" in label or "Tip" in label:
+        return "pb"
+    if any(w in label for w in RIM_WORDS):
+        return "drv" if ("Driving" in label or "Running" in label) else "rim"
+    if any(w in label for w in PU_WORDS):
+        return "pu"
+    if "Shot" in label or "Jump" in label:
+        return "cs"
+    return None
+
+
+def _shot_styles(d: dict, players: list) -> None:
+    """Fill PlayerLine.sh from the summary's play-by-play."""
+    plays = d.get("plays") or []
+    if not plays:
+        return
+    by_id = {p.id: p for p in players}
+    team_ids = {str(t["team"]["id"]): t["team"]["abbreviation"] for t in d.get("boxscore", {}).get("players", [])}
+    acc = {pid: [0] * len(SH_FIELDS) for pid in by_id}
+    for pl in plays:
+        if not pl.get("shootingPlay"):
+            continue
+        kind = shot_kind((pl.get("type") or {}).get("text", ""))
+        if kind is None:
+            continue
+        team = team_ids.get(str((pl.get("team") or {}).get("id")))
+        parts = [str((x.get("athlete") or {}).get("id")) for x in pl.get("participants", [])]
+        shooter = next((a for a in parts if a in by_id and by_id[a].team == team), None)
+        if shooter is None:
+            continue
+        made = bool(pl.get("scoringPlay"))
+        val = int(pl.get("pointsAttempted") or pl.get("scoreValue") or 2)
+        row = acc[shooter]
+        row[SH[kind + "_a"]] += 1
+        if made:
+            row[SH[kind + "_m"]] += 1
+            row[SH[kind + "_p"]] += int(pl.get("scoreValue") or val)
+        if kind in ("pu", "cs") and val == 3:
+            row[SH[kind + "3_a"]] += 1
+            row[SH[kind + "3_m"]] += int(made)
+        if made:
+            passer = next((a for a in parts if a != shooter and a in by_id and by_id[a].team == team), None)
+            if passer:
+                prow = acc[passer]
+                if kind in ("rim", "drv", "pb"):
+                    prow[SH["ast_rim"]] += 1
+                    if by_id[shooter].pos[:1] in ("F", "C"):
+                        prow[SH["ast_roll"]] += 1
+                    if by_id[passer].pos[:1] == "G":
+                        row[SH["roll"]] += 1
+                elif val == 3:
+                    prow[SH["ast_3"]] += 1
+    for pid, row in acc.items():
+        by_id[pid].sh = tuple(row)
 
 
 @dataclass
@@ -101,7 +175,7 @@ def _to_dict(g: HistGame) -> dict:
 def _from_dict(d: dict) -> HistGame:
     d = dict(d)
     d["date"] = dt.date.fromisoformat(d["date"])
-    d["players"] = [PlayerLine(**p) for p in d["players"]]
+    d["players"] = [PlayerLine(**{**p, "sh": tuple(p.get("sh") or ())}) for p in d["players"]]
     return HistGame(**d)
 
 
@@ -124,7 +198,7 @@ def save_bundled(season: int, games: list[HistGame]) -> str:
 async def _game(event_id: str) -> Optional[HistGame]:
     if event_id in _parsed:
         return _parsed[event_id]
-    key = f"hist-game:{event_id}"
+    key = f"hist-game2:{event_id}"     # 2: adds shot styles
     hit = cache.get(key, LONG)
     if hit is not None:
         g = _parsed[event_id] = _from_dict(hit)
@@ -170,6 +244,7 @@ def _parse(event_id: str, d: dict) -> Optional[HistGame]:
                 ast=_i(s[ix["AST"]]), stl=_i(s[ix["STL"]]), blk=_i(s[ix["BLK"]]), tov=_i(s[ix["TO"]]), pf=_i(s[ix["PF"]]),
                 fgm=fgm, fga=fga, fg3m=tpm, fta=fta, ftm=ftm, pm=_i(s[ix["+/-"]]),
                 pos=(a["athlete"].get("position") or {}).get("abbreviation", "")))
+    _shot_styles(d, g.players)
     for inj in d.get("injuries", []):
         g.out[inj["team"]["abbreviation"]] = [str(x["athlete"]["id"]) for x in inj.get("injuries", [])
                                               if x.get("status") == "Out" and x.get("athlete")]

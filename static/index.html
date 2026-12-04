@@ -25,8 +25,10 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="props" aria-selected="true">Player props <span class="count" id="count-props"></span></button>
+    <button role="tab" class="tab" data-tab="picks" aria-selected="false">Our picks <span class="count" id="count-picks"></span></button>
     <button role="tab" class="tab" data-tab="games" aria-selected="false">Game lines <span class="count" id="count-games"></span></button>
     <button role="tab" class="tab" data-tab="injuries" aria-selected="false">Injuries <span class="count" id="count-inj"></span></button>
+    <button role="tab" class="tab" data-tab="matchups" aria-selected="false">Matchups</button>
     <button role="tab" class="tab" data-tab="gaps" aria-selected="false">Line gaps <span class="count" id="count-gaps"></span></button>
     <button role="tab" class="tab" data-tab="arbs" aria-selected="false">Arbitrage <span class="count" id="count-arbs"></span></button>
     <button role="tab" class="tab" data-tab="bets" aria-selected="false">My bets <span class="count" id="count-bets"></span></button>
@@ -69,8 +71,10 @@
 
   <main>
     <div id="view-props" class="view"></div>
+    <div id="view-picks" class="view" hidden></div>
     <div id="view-games" class="view" hidden></div>
     <div id="view-injuries" class="view" hidden></div>
+    <div id="view-matchups" class="view" hidden></div>
     <div id="view-gaps" class="view" hidden></div>
     <div id="view-arbs" class="view" hidden></div>
     <div id="view-bets" class="view" hidden></div>

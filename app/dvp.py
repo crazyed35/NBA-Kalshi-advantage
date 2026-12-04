@@ -130,6 +130,18 @@ class LiveDvP:
     positions: dict[str, str]
     ranks: dict          # (defense, position, stat) -> rank, 1 = allows the most
     config: dict
+    acc: "DvPAccumulator | None" = None
+
+    def per_game(self, defense: str) -> dict:
+        """position -> stat -> {per_game (raw, what that position put up per game vs this defense), rank, vs_avg}."""
+        if self.acc is None:
+            return {}
+        n = self.acc.games.get(defense, 0) or 1
+        out = {}
+        for pos, d in self.acc.allowed.get(defense, {}).items():
+            out[pos] = {s: {"per_game": round(d[s] / n, 1), "rank": self.ranks.get((defense, pos, s)),
+                            "vs_avg": round(self.table.factor(defense, pos, s) - 1, 3)} for s in STATS}
+        return out
 
     def position_of(self, pid: str, espn_pos: str = "") -> str:
         p = self.positions.get(pid)
@@ -161,4 +173,4 @@ def build_live(cur_games: list[HistGame], prior_games: list[HistGame]) -> LiveDv
             order = sorted((t for t in table.factors if pos in table.factors[t]), key=lambda t: -table.factors[t][pos][s])
             for i, t in enumerate(order, 1):
                 ranks[(t, pos, s)] = i
-    return LiveDvP(table, positions, ranks, cfg)
+    return LiveDvP(table, positions, ranks, cfg, acc)

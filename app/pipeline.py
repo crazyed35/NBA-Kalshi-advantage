@@ -11,7 +11,7 @@ import time
 from collections import defaultdict
 from typing import Optional
 
-from . import context, dvp, espn, games as G, kalshi, lineups, pbpstats, situational, sportsbook, teammates
+from . import context, dvp, espn, games as G, kalshi, lineups, pbpstats, playtypes as PT, situational, sportsbook, teammates
 from .config import CURRENT_SEASON
 from .edge import best_side, find_ladder_arbs, monotonic_violations
 from .model import GameContext, matchup_context, project
@@ -200,6 +200,19 @@ async def build_board() -> dict:
         for rp_ in lst:
             names.setdefault(rp_.id, rp_.name)
     live_dvp = dvp.build_live(hist_cur, hist_prior)
+    # dvp5 position labels for every rotation player (used by the Matchups tab even when the projection
+    # uses team-level opponent rates)
+    pos5 = live_dvp.positions if live_dvp.config.get("variant") == "dvp5" else dvp.assign_positions(list(hist_prior) + list(hist_cur), True)
+    style_cfg = PT.load_config()
+    style_tab = PT.build(hist_cur, style_cfg.get("shrink", PT.SHRINK_GAMES))
+    style_w = float(style_cfg.get("weight", 0.0))
+    style_rep = PT.team_report(style_tab)
+    plines = defaultdict(list)
+    for hg in list(hist_prior) + list(hist_cur):
+        for pl in hg.players:
+            if pl.sh:
+                plines[pl.id].append(pl)
+    diets = {}
     beta = teammates.load_beta()
 
     # match Kalshi players to ESPN athletes
@@ -245,6 +258,13 @@ async def build_board() -> dict:
             ctx.matchup = {**ctx.matchup, **live_dvp.matchup(ctx.opp, position)}
         elif live_dvp.config["variant"] == "none":
             ctx.matchup = {}
+        if rp.id not in diets:
+            tot = PT.player_totals(plines.get(rp.id, []))
+            diets[rp.id] = (PT.diet(tot, style_tab), tot) if tot.get("games") else (None, tot)
+        diet, ptot = diets[rp.id]
+        style_adj = {s_: PT.style_adjust(style_tab, ctx.opp, diet, s_) for s_ in ("pts", "ast", "fg3m")} if diet else {}
+        if style_w and style_adj:
+            ctx.matchup = {**ctx.matchup, **{c: ctx.matchup.get(c, 1.0) * style_adj[c] ** style_w for c in style_adj}}
         delta, missing = teammates.missing_delta(rp.id, rp.team, team_hist[rp.team], tonight.get(rp.team, {}),
                                                  shares.get(rp.team))
         ctx.usage = teammates.component_multipliers(delta, beta)
@@ -349,6 +369,9 @@ async def build_board() -> dict:
                            "ev_if_play": ev_play, "ev_if_sit": ev_sit, "needs": depends[0] if depends else None}
         else:
             depend_info = None
+        style_out = _style_info(m.stat, diet, ptot, style_adj, style_rep.get(ctx.opp), ctx.opp) if diet else None
+        if style_out and style_out.get("note"):
+            notes.append(style_out["note"])
         usage_boost = sum(proj_rate_share(m.stat, c) * (ctx.usage.get(c, 1.0) - 1) for c in teammates.BASE_STATS)
         if abs(usage_boost) >= 0.03:
             for x in missing:
@@ -377,7 +400,8 @@ async def build_board() -> dict:
             "grade": grade, "notes": notes, "injury": rp.injury,
             "status": None if not own else {"label": _status_label(own), "p_play": own["p_play"], "call": own["call"],
                                             "reasons": own["reasons"]},
-            "depends": depend_info,
+            "depends": depend_info, "style": style_out,
+            "matchup_mult": round(sum(proj_rate_share(m.stat, c) * ctx.matchup.get(c, 1.0) for c in teammates.BASE_STATS), 3),
             "kalshi_url": f"https://kalshi.com/markets/{m.series.lower()}",
         })
 
@@ -417,10 +441,138 @@ async def build_board() -> dict:
         "ladders": {f"{pid}|{stat}|{date}": sorted(l, key=lambda r: r["threshold"]) for (pid, stat, date), l in ladders.items()},
         "arbs": sorted(arbs, key=lambda a: -a["locked_profit"]),
         "line_gaps": line_gaps,
+        "picks": _picks(opportunities, game_opps, games_out),
+        "matchups": _matchups(games_out, style_rep, hist_cur, pos5),
         "monotonic_violations": mono,
         "players": players_out,
         "unmatched": sorted({u[0] for u in unmatched}),
     }
+
+
+STYLE_STAT_KEYS = {"pts": [("rim_p", "rim finishes"), ("drv_p", "drives"), ("pu_p", "pull-ups"), ("cs_p", "spot-up jumpers"), ("pb_p", "putbacks")],
+                   "ast": [("ast_rim", "assists on rim finishes"), ("ast_3", "assists on threes"), ("ast_oth", "other assists")],
+                   "fg3m": [("pu3_m", "pull-up threes"), ("cs3_m", "catch-and-shoot threes")]}
+
+
+def _style_info(stat: str, diet, tot, adj: dict, rep, opp: str) -> Optional[dict]:
+    """Player's shot diet and how it fits tonight's defense (for the drawer and a note when it matters)."""
+    comps = [c for c in ("pts", "ast", "fg3m") if c in stat or (stat in ("pra", "pa") and c in ("pts", "ast"))
+             or (stat == "ra" and c == "ast") or (stat == "pr" and c == "pts")]
+    if not comps or not rep:
+        return None
+    out = {"adj": {c: round(adj.get(c, 1.0), 3) for c in comps}, "diet": {}, "note": None}
+    best = None
+    for c in comps:
+        rows = []
+        for key, label in STYLE_STAT_KEYS[c]:
+            share = diet[c].get(key, 0)
+            a = rep["allowed"].get(key, {})
+            rows.append({"key": key, "label": label, "share": round(share, 3), "vs_avg": a.get("vs_avg"), "rank": a.get("rank")})
+            if share >= 0.3 and a.get("rank") and (a["rank"] <= 5 or a["rank"] >= 26):
+                if best is None or abs(a["vs_avg"]) > abs(best[2]["vs_avg"]):
+                    best = (c, label, a, share)
+        out["diet"][c] = rows
+    if best and abs(adj.get(best[0], 1.0) - 1) >= 0.02:
+        c, label, a, share = best
+        what = {"pts": "of their points", "ast": "of their assists", "fg3m": "of their threes"}[c]
+        rk = f"{_ordinal(a['rank'])} most in the NBA" if a["rank"] <= 15 else f"{_ordinal(31 - a['rank'])} fewest in the NBA"
+        out["note"] = f"{share:.0%} {what} come from {label}; {opp} allows {a['vs_avg']:+.0%} on those ({rk})"
+    return out
+
+
+def _pick_reasons(o: dict) -> tuple[float, list[str]]:
+    """Support score and readable reasons for one prop. Each signal is independent of the price itself."""
+    yes = o["side"] == "YES"
+    k, stat = o["threshold"], o["stat_label"]
+    price = o["price"]
+    score, why = 0.0, []
+    if o.get("book_prob") is not None:
+        bp = o["book_prob"] if yes else 1 - o["book_prob"]
+        if bp > price:
+            score += 1.0; why.append(f"DraftKings prices it at {bp:.0%} vs {price * 100:.0f}¢ on Kalshi")
+    mp = o["model_prob"] if yes else 1 - o["model_prob"]
+    if mp > price + 0.02:
+        score += 1.0; why.append(f"our model agrees ({mp:.0%}; projects {o['proj_mean']:.1f} {stat})")
+    h10, hs = o.get("hit_l10"), o.get("hit_season")
+    if h10 is not None:
+        side10 = h10 if yes else 1 - h10
+        if side10 >= price + 0.1:
+            score += 0.75
+            why.append(f"recent form: {'hit' if yes else 'stayed under'} {k}+ in {round(side10 * 10)} of last 10")
+        elif side10 <= price - 0.2:
+            score -= 0.5
+    if hs is not None and (hs if yes else 1 - hs) >= price + 0.05:
+        score += 0.5; why.append(f"season: {(hs if yes else 1 - hs):.0%} of games {'over' if yes else 'under'}")
+    mm = o.get("matchup_mult") or 1.0
+    if (mm - 1) * (1 if yes else -1) >= 0.03:
+        score += 0.5; why.append(f"matchup: {o['opp']} {'gives up' if mm > 1 else 'limits'} {abs(mm - 1):.0%} {'more' if mm > 1 else ''} {stat} than average".replace("  ", " "))
+    if o.get("style") and o["style"].get("note"):
+        a = list(o["style"]["adj"].values())
+        if a and (a[0] - 1) * (1 if yes else -1) > 0:
+            score += 0.25; why.append(o["style"]["note"])
+    if o.get("usage_mult") and abs(o["usage_mult"]) >= 0.03 and (o["usage_mult"] > 0) == yes:
+        score += 0.5; why.append(f"usage {o['usage_mult']:+.0%} with teammates out")
+    bl, bo = o.get("book_line"), o.get("book_open_line")
+    if bl is not None and bo is not None and bl != bo and ((bl > bo) == yes):
+        score += 0.5; why.append(f"DraftKings line moved {bo:g} → {bl:g}")
+    return score, why
+
+
+def _picks(opps: list, game_opps: list, games_out: list) -> dict:
+    """Per game: our favourite props (positive EV, solid grade, several independent signals agreeing) and the
+    best-EV lines (props and game markets) regardless of signals."""
+    out = {}
+    for g in games_out:
+        if g["live"]:
+            continue
+        lab = g["label"]
+        props = [o for o in opps if o["game"] == lab and not o["live"]]
+        fav, seen = [], set()
+        cands = []
+        for o in props:
+            if o["ev"] <= 0.005 or o["grade"] == "C" or (o.get("depends") or {}).get("needs"):
+                continue
+            if o.get("status") and o["status"]["p_play"] < 0.9:
+                continue
+            sup, why = _pick_reasons(o)
+            cands.append((o["ev"] * 100 + 1.5 * sup, sup, why, o))
+        for sc, sup, why, o in sorted(cands, key=lambda x: -x[0]):
+            if o["player_id"] in seen or sup < 1.5:
+                continue
+            seen.add(o["player_id"])
+            fav.append({"ticker": o["ticker"], "player": o["player"], "team": o["team"], "stat_label": o["stat_label"],
+                        "threshold": o["threshold"], "side": o["side"], "price": o["price"], "ev": o["ev"],
+                        "grade": o["grade"], "fair_prob": o["fair_prob"], "score": round(sc, 2), "reasons": why,
+                        "kalshi_url": o.get("kalshi_url")})
+            if len(fav) == 3:
+                break
+        lines = [{"kind": "prop", "ticker": o["ticker"], "label": f"{o['player']} {o['threshold']}+ {o['stat_label']}",
+                  "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"], "kalshi_url": o.get("kalshi_url")}
+                 for o in props if o["ev"] > 0]
+        lines += [{"kind": "game", "ticker": o["ticker"], "label": o["title"], "side": o["side"], "price": o["price"],
+                   "ev": o["ev"], "grade": o.get("grade", "C"), "kalshi_url": o.get("kalshi_url")}
+                  for o in game_opps if o.get("game") == lab and not o.get("live") and o["ev"] > 0]
+        lines.sort(key=lambda x: -x["ev"])
+        out[lab] = {"favorites": fav, "best_ev": lines[:5]}
+    return out
+
+
+def _matchups(games_out: list, style_rep: dict, hist_cur: list, pos5: dict) -> dict:
+    """Matchups tab data for teams on the board: defense vs position (per game + rank, 5 positions), shot types
+    allowed, pick-and-roll rate and defense vs pick-and-roll-heavy offenses."""
+    teams = {t for g in games_out for t in (g["away"], g["home"])}
+    acc = dvp.DvPAccumulator(pos5)
+    for g in hist_cur:
+        acc.add(g)
+    table = acc.snapshot(dvp.SHRINK_GAMES)
+    ranks = {}
+    for pos in {p for d in table.factors.values() for p in d}:
+        for s in dvp.STATS:
+            order = sorted((t for t in table.factors if pos in table.factors[t]), key=lambda t: -table.factors[t][pos][s])
+            for i, t in enumerate(order, 1):
+                ranks[(t, pos, s)] = i
+    disp = dvp.LiveDvP(table, pos5, ranks, {"variant": "dvp5", "weight": 0.5}, acc)
+    return {t: {**(style_rep.get(t) or {}), "dvp": disp.per_game(t)} for t in sorted(teams)}
 
 
 def proj_rate_share(stat: str, comp: str) -> float:
