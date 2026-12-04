@@ -223,3 +223,13 @@ def test_per_game_picks_grouped_by_stat_in_order():
     assert list(g["solid_by_stat"]) == list(BY_STAT) == ["pts", "reb", "ast", "fg3m", "pra"]
     assert [p["player"] for p in g["solid_by_stat"]["pts"]] == ["P3", "P2"]          # top 2 per stat
     assert [p["stat"] for p in g["favorites"]] == ["pts", "pts", "reb"]              # flat list follows the order, no PR
+
+
+def test_action_kind_labels():
+    from app.history import action_kind
+    assert action_kind("Cutting Dunk Shot", "X makes cutting dunk") == "cut"
+    assert action_kind("Turnaround Hook Shot", "X makes 8-foot hook") == "post"
+    assert action_kind("Step Back Jump Shot", "X misses 25-foot step back jumpshot") == "iso"
+    assert action_kind("Fade Away Jump Shot", "X misses 18-foot fadeaway") == "iso"
+    assert action_kind("Turnaround Fade Away Jump Shot", "X makes 9-foot turnaround fadeaway") == "post"
+    assert action_kind("Pullup Jump Shot", "X misses 14-foot pullup") is None

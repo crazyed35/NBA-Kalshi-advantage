@@ -88,6 +88,10 @@ def split_half_stability(games):
     x = [a.vs_pnr[t]["raw"] for t in teams]; y = [b.vs_pnr[t]["raw"] for t in teams]
     out = {"vs_pnr": float(np.corrcoef(x, y)[0, 1])}
     out["pnr_rate"] = float(np.corrcoef([a.pnr_index[t] for t in teams], [b.pnr_index[t] for t in teams])[0, 1])
+    for act, _, _ in PT.ACTIONS:
+        out[f"{act} pts/shot allowed"] = float(np.corrcoef([a.actions_def[t][act]["pps"] for t in teams], [b.actions_def[t][act]["pps"] for t in teams])[0, 1])
+        out[f"{act} freq allowed"] = float(np.corrcoef([a.actions_def[t][act]["freq"] for t in teams], [b.actions_def[t][act]["freq"] for t in teams])[0, 1])
+        out[f"{act} freq (offense)"] = float(np.corrcoef([a.actions_off[t][act]["freq"] for t in teams], [b.actions_off[t][act]["freq"] for t in teams])[0, 1])
     for k in ("rim_p", "drv_p", "pu_p", "cs_p", "pb_p", "ast_rim", "ast_3"):
         out["allowed " + k] = float(np.corrcoef([a.factor(t, k) for t in teams], [b.factor(t, k) for t in teams])[0, 1])
     return out

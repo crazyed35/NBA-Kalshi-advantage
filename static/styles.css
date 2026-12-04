@@ -289,3 +289,17 @@ p.small { font-size: 12px; margin: 4px 0; }
 .top-card { border: 2px solid var(--accent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface-1)), var(--surface-1) 120px); }
 .top-card h3 { font-size: 17px; }
 .trophy { font-size: 13px; }
+.trust { display: inline-block; font-size: 10px; font-weight: 600; border-radius: 999px; padding: 0 6px; border: 1px solid var(--border); }
+.trust.steady { color: var(--good); border-color: currentColor; }
+.trust.mostly-noise { color: var(--text-secondary); }
+.actions-table td { vertical-align: top; }
+@media (max-width: 640px) { .actions-table th, .actions-table td { padding-left: 6px; padding-right: 6px; } }
+@media (max-width: 640px) {
+  .actions-table thead { display: none; }
+  .actions-table, .actions-table tbody { display: block; }
+  .actions-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  .actions-table td { display: block; text-align: left; border: 0; padding: 0; }
+  .actions-table td:first-child { grid-column: 1 / -1; margin-bottom: 2px; }
+  .actions-table td[data-label]::before { content: attr(data-label); display: block; font-size: 10px; color: var(--text-secondary); line-height: 1.2; margin-bottom: 1px; }
+}
+@media (max-width: 640px) { .actions-table td { min-width: 0; } .actions-table .trust { display: table; margin-top: 2px; } }

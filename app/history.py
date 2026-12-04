@@ -53,7 +53,15 @@ class PlayerLine:
 #   ast_rim / ast_3 = assists on rim makes / threes; roll = assisted rim makes received from a guard
 #   (a roll-man proxy); ast_roll = assists given to a forward or center's rim make (a ball-handler proxy)
 SH_FIELDS = ("rim_a", "rim_m", "rim_p", "drv_a", "drv_m", "drv_p", "pu_a", "pu_m", "pu_p", "pu3_a", "pu3_m",
-             "cs_a", "cs_m", "cs_p", "cs3_a", "cs3_m", "pb_a", "pb_m", "pb_p", "ast_rim", "ast_3", "roll", "ast_roll")
+             "cs_a", "cs_m", "cs_p", "cs3_a", "cs3_m", "pb_a", "pb_m", "pb_p", "ast_rim", "ast_3", "roll", "ast_roll",
+             # actions (overlap the shot kinds above): isolation, post-up, cut, transition
+             "iso_a", "iso_m", "iso_p", "post_a", "post_m", "post_p", "cut_a", "cut_m", "cut_p", "tr_a", "tr_m", "tr_p")
+# Action proxies from ESPN labels:
+#   iso  = step-backs, and fadeaway / turnaround jumpers from 15+ ft (one-on-one shot creation)
+#   post = hooks, and turnaround / fadeaway shots inside 15 ft (back-to-the-basket moves)
+#   cut  = shots ESPN labels "Cutting ..." (layups / dunks off a cut)
+#   tr   = any shot within 7 seconds of a defensive rebound or steal (transition)
+TRANSITION_SECONDS = 7.0
 SH = {k: i for i, k in enumerate(SH_FIELDS)}
 RIM_WORDS = ("Layup", "Dunk", "Alley Oop", "Finger Roll")
 PU_WORDS = ("Pullup", "Step Back", "Float", "Fade", "Turnaround", "Hook")
@@ -73,6 +81,38 @@ def shot_kind(label: str) -> Optional[str]:
     return None
 
 
+def _feet(text: str) -> Optional[int]:
+    import re
+    m = re.search(r"(\d+)-foot", text or "")
+    return int(m.group(1)) if m else None
+
+
+def _clock(pl: dict) -> Optional[float]:
+    v = str((pl.get("clock") or {}).get("displayValue") or "")
+    try:
+        if ":" in v:
+            mm, ss = v.split(":")
+            return int(mm) * 60 + float(ss)
+        return float(v)
+    except ValueError:
+        return None
+
+
+def action_kind(label: str, text: str) -> Optional[str]:
+    if "Cutting" in label:
+        return "cut"
+    ft = _feet(text)
+    if "Hook" in label:
+        return "post"
+    if "Step Back" in label:
+        return "iso"
+    if "Turnaround" in label or "Fade" in label:
+        if ft is not None and ft >= 15:
+            return "iso"
+        return "post"
+    return None
+
+
 def _shot_styles(d: dict, players: list) -> None:
     """Fill PlayerLine.sh from the summary's play-by-play."""
     plays = d.get("plays") or []
@@ -81,7 +121,17 @@ def _shot_styles(d: dict, players: list) -> None:
     by_id = {p.id: p for p in players}
     team_ids = {str(t["team"]["id"]): t["team"]["abbreviation"] for t in d.get("boxscore", {}).get("players", [])}
     acc = {pid: [0] * len(SH_FIELDS) for pid in by_id}
+    poss_start = {}          # team -> (period, clock) when it last gained the ball live (def. rebound / steal)
     for pl in plays:
+        ptype = (pl.get("type") or {}).get("text", "")
+        pteam = team_ids.get(str((pl.get("team") or {}).get("id")))
+        per = (pl.get("period") or {}).get("number")
+        if ptype == "Defensive Rebound" and pteam:
+            poss_start = {pteam: (per, _clock(pl))}
+        elif "steal" in (pl.get("text") or "").lower() and pteam:
+            other = next((t for t in team_ids.values() if t != pteam), None)   # turnover is listed under the loser
+            if other:
+                poss_start = {other: (per, _clock(pl))}
         if not pl.get("shootingPlay"):
             continue
         kind = shot_kind((pl.get("type") or {}).get("text", ""))
@@ -102,6 +152,21 @@ def _shot_styles(d: dict, players: list) -> None:
         if kind in ("pu", "cs") and val == 3:
             row[SH[kind + "3_a"]] += 1
             row[SH[kind + "3_m"]] += int(made)
+        pts_scored = int(pl.get("scoreValue") or val) if made else 0
+        acts = []
+        ak = action_kind((pl.get("type") or {}).get("text", ""), pl.get("text", ""))
+        if ak:
+            acts.append(ak)
+        st = poss_start.get(team)
+        now = _clock(pl)
+        if st and st[0] == per and st[1] is not None and now is not None and 0 <= st[1] - now <= TRANSITION_SECONDS:
+            acts.append("tr")
+        for ak in acts:
+            row[SH[ak + "_a"]] += 1
+            row[SH[ak + "_m"]] += int(made)
+            row[SH[ak + "_p"]] += pts_scored
+        if team in poss_start:
+            poss_start.pop(team)            # one transition chance per live-ball change
         if made:
             passer = next((a for a in parts if a != shooter and a in by_id and by_id[a].team == team), None)
             if passer:
@@ -175,7 +240,8 @@ def _to_dict(g: HistGame) -> dict:
 def _from_dict(d: dict) -> HistGame:
     d = dict(d)
     d["date"] = dt.date.fromisoformat(d["date"])
-    d["players"] = [PlayerLine(**{**p, "sh": tuple(p.get("sh") or ())}) for p in d["players"]]
+    n = len(SH_FIELDS)
+    d["players"] = [PlayerLine(**{**p, "sh": (tuple(p.get("sh") or ()) + (0,) * n)[:n] if p.get("sh") else ()}) for p in d["players"]]
     return HistGame(**d)
 
 
@@ -198,7 +264,7 @@ def save_bundled(season: int, games: list[HistGame]) -> str:
 async def _game(event_id: str) -> Optional[HistGame]:
     if event_id in _parsed:
         return _parsed[event_id]
-    key = f"hist-game2:{event_id}"     # 2: adds shot styles
+    key = f"hist-game3:{event_id}"     # 3: adds actions (iso / post / cut / transition)
     hit = cache.get(key, LONG)
     if hit is not None:
         g = _parsed[event_id] = _from_dict(hit)

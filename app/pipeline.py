@@ -445,6 +445,7 @@ async def build_board() -> dict:
         "line_gaps": line_gaps,
         **dict(zip(("picks", "picks_by_stat", "picks_top"), _picks(opportunities, game_opps, games_out))),
         "matchups": _matchups(games_out, style_rep, hist_cur, pos5),
+        "action_meta": PT.action_meta(),
         "monotonic_violations": mono,
         "players": players_out,
         "unmatched": sorted({u[0] for u in unmatched}),

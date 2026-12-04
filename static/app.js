@@ -662,6 +662,28 @@ const SHOT_ROWS = [["rim_p", "Rim finishes (cuts, rolls, lobs)", "pts"], ["drv_p
   ["cs_p", "Spot-up jumpers", "pts"], ["pb_p", "Putbacks", "pts"], ["pu3_m", "Pull-up threes made", "3PM"], ["cs3_m", "Catch-and-shoot threes made", "3PM"],
   ["ast_rim", "Assists on rim finishes", "AST"], ["ast_3", "Assists on threes", "AST"], ["pts", "Total points", "pts"]];
 
+const TRUST_CLASS = { steady: "pos", "some signal": "", "mostly noise": "neg" };
+const trustTag = (t) => el("span", { class: "trust " + (t || "").replace(/ /g, "-"), title: "How stable this number is through a season" }, t);
+function actionTable(t, d, oppTeam, od) {
+  const meta = S.board.action_meta || [];
+  const A = d.actions || {};
+  if (!meta.length || !Object.keys(A).length) return el("p", { class: "secondary", text: "Not enough games yet." });
+  return el("div", { class: "table-wrap" }, el("table", { class: "small-table actions-table" },
+    el("thead", null, el("tr", null, [`Action`, `Opponents run it vs ${t}`, `Points per shot allowed`, oppTeam ? `${oppTeam} offense runs it` : "Opponent"].map((h) => el("th", { text: h })))),
+    el("tbody", null, meta.map((m) => {
+      const a = A[m.key] || {};
+      const o = od && od.actions ? od.actions[m.key] : null;
+      return el("tr", null,
+        el("td", null, el("div", { class: "primary", text: m.label }), el("div", { class: "secondary small", text: m.how })),
+        el("td", { class: "num", "data-label": `Opponents run it vs ${t}` }, `${a.freq ?? "–"} / 100`, el("div", { class: "secondary small", text: rankText(a.freq_rank) })),
+        el("td", { class: "num", "data-label": "Points per shot allowed" },
+          el("span", { class: m.trust_pps === "mostly noise" ? "" : rankClass(a.pps_rank), text: a.pps == null ? "–" : a.pps.toFixed(2) }),
+          el("span", { class: "secondary", text: a.pps_vs == null ? "" : ` (${signed(100 * a.pps_vs, 0)}%)` }),
+          el("div", { class: "secondary small" }, rankText(a.pps_rank), " · ", trustTag(m.trust_pps))),
+        el("td", { class: "num", "data-label": oppTeam ? `${oppTeam} offense runs it` : "Opponent" }, o ? `${o.off_freq} / 100` : "–", o ? el("div", { class: "secondary small", text: rankText(o.off_rank) }) : null));
+    }))));
+}
+
 function renderMatchups() {
   const f = filters();
   const games = (S.board.games || []).filter((g) => (f.live || !g.live) && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
@@ -690,11 +712,9 @@ function renderMatchups() {
     el("h3", { text: `${t} defense vs. position` }), dvpTable,
     el("p", { class: "secondary", text: "Positions split guards into PG/SG by assist rate and forwards into SF/PF by rebound rate. In backtests these position splits did not beat the team-wide numbers (samples are small), so the projections use team-level opponent rates; this table is for context." }),
     el("h3", { text: `${t} defense vs. shot type` }), shotTable,
-    el("h3", { text: "Pick-and-roll" }),
-    kv([[`${t} offense: pick-and-roll rate`, `${signed(100 * d.pnr_rate, 0)}% vs avg (${rankText(d.pnr_rank)})`],
-        oppTeam && od ? [`${oppTeam} offense: pick-and-roll rate`, `${signed(100 * od.pnr_rate, 0)}% vs avg (${rankText(od.pnr_rank)})`] : ["", ""],
-        [`${t} defense vs. pick-and-roll-heavy teams`, vp ? `${signed(vp.diff, 1)} pts/100 vs expected (${vp.games} games)` : "not enough games"]]),
-    el("p", { class: "secondary", text: "ESPN doesn't tag pick-and-roll (only NBA.com's tracking data does, and it can't be reached from this site), so the rate is a proxy from play-by-play: guards' pull-ups and drives plus guard-to-big assisted rim finishes, per possession. It's a stable team trait (first-half vs second-half correlation 0.84). The defense-vs-pick-and-roll-teams number is how many more points per 100 possessions this defense allowed to the more pick-and-roll-heavy half of offenses than expected; in a split-half test it was pure noise (correlation ≈ 0), so treat it as trivia, not a signal." }));
+    el("h3", { text: `How ${t} defends each action` }),
+    actionTable(t, d, oppTeam, od),
+    el("p", { class: "secondary small", text: "ESPN doesn't tag play types (only NBA.com's tracking does, and it can't be reached from this site), so each action is estimated from ESPN's shot labels, distances and the game clock (the gray text under each action). \"Opponents run it\" = shots per 100 possessions that end in that action against this defense; \"Points per shot\" = how efficiently opponents score on it, shrunk toward league average early on. Rank: \"1st most\" = the most allowed in the NBA. The trust tags come from a first-half vs second-half test: offenses' habits are steady, and defensive efficiency is real for cuts, transition, pick-and-roll and isolation but mostly noise for post-ups, spot-ups and putbacks (spot-up shooting against a defense is largely luck)." }));
   $("summary").replaceChildren();
 }
 

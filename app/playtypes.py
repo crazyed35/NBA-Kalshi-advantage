@@ -33,6 +33,24 @@ DEF_KEYS = tuple(k + "_p" for k in KINDS) + ("pu3_m", "cs3_m", "ast_rim", "ast_3
 SHRINK_GAMES = 15.0
 PLAYER_PRIOR = 30.0          # pseudo-attempts pulling a player's shot diet toward league average
 PATH = os.path.join(os.path.dirname(__file__), "playtypes.json")
+# Actions (how a possession ends in a shot), for the Matchups tab. Proxies from ESPN labels; see history.SH_FIELDS.
+ACTIONS = [("pnr", "Pick-and-roll ball handler", "guards' pull-ups and drives"),
+           ("iso", "Isolation", "step-backs and long fadeaway / turnaround jumpers"),
+           ("post", "Post-ups", "hooks and short turnaround / fadeaway shots"),
+           ("cut", "Cuts", "layups and dunks ESPN labels as cuts"),
+           ("spot", "Spot-up & off-screen jumpers", "catch-and-shoot jump shots"),
+           ("tr", "Transition", "shots within 7 seconds of a defensive rebound or steal"),
+           ("pb", "Putbacks", "putbacks and tip-ins")]
+ACTION_PRIOR = 40.0          # pseudo-shots pulling a defense's points-per-shot toward league average
+# Split-half reliability on 2025-26 (correlation of first-half vs second-half team numbers; backtest_playtypes):
+# (defense points per shot allowed, defense frequency allowed, offense frequency)
+ACTION_RELIABILITY = {"pnr": (0.39, 0.38, 0.85), "iso": (0.31, 0.40, 0.84), "post": (-0.26, 0.54, 0.76),
+                      "cut": (0.47, 0.55, 0.78), "spot": (-0.21, 0.71, 0.82), "tr": (0.41, 0.58, 0.61),
+                      "pb": (0.03, 0.12, 0.61)}
+
+
+def trust(r: float) -> str:
+    return "steady" if r >= 0.6 else "some signal" if r >= 0.3 else "mostly noise"
 
 
 def _team_rows(g: HistGame, team: str):
@@ -59,6 +77,12 @@ def _vals(rows) -> dict[str, float]:
     d["ast_oth"] = max(sum(p.ast for p in rows) - d["ast_rim"] - d["ast_3"], 0.0)
     d["pts"] = sum(p.pts for p in rows)
     d["pnr"] = sum(p.sh[SH["pu_a"]] + p.sh[SH["drv_a"]] for p in rows if p.pos[:1] == "G") + s[SH["roll"]]
+    g = [p for p in rows if p.pos[:1] == "G" and p.sh]
+    d["pnr_A"] = sum(p.sh[SH["pu_a"]] + p.sh[SH["drv_a"]] for p in g)
+    d["pnr_P"] = sum(p.sh[SH["pu_p"]] + p.sh[SH["drv_p"]] for p in g)
+    for act, src in (("iso", "iso"), ("post", "post"), ("cut", "cut"), ("spot", "cs"), ("tr", "tr"), ("pb", "pb")):
+        if src + "_a" in SH:
+            d[act + "_A"], d[act + "_P"] = s[SH[src + "_a"]], s[SH[src + "_p"]]
     return d
 
 
@@ -70,6 +94,8 @@ class StyleTable:
     vs_pnr: dict[str, dict]                       # defense -> {"diff": pts/100 vs expectation, "games": n}
     league_share: dict[str, dict[str, float]]     # stat -> category -> league share
     games: dict[str, int] = field(default_factory=dict)
+    actions_def: dict = field(default_factory=dict)   # defense -> action -> {freq, pps, pps_lg}
+    actions_off: dict = field(default_factory=dict)   # offense -> action -> {freq}
 
     def factor(self, defense: str, key: str) -> float:
         return self.def_factor.get(defense, {}).get(key, 1.0)
@@ -133,7 +159,18 @@ class StyleAccumulator:
         share = {"pts": {k + "_p": L[k + "_p"] / fg for k in KINDS},
                  "ast": {k: L[k] / ast for k in ("ast_rim", "ast_3", "ast_oth")},
                  "fg3m": {"pu3_m": L["pu3_m"] / th, "cs3_m": L["cs3_m"] / th}}
-        return StyleTable(def_factor, per_game, pnr, vs_pnr, share, dict(self.games))
+        act_def, act_off = {}, {}
+        for act, _, _ in ACTIONS:
+            la, lpts = self.league.get(act + "_A", 0.0), self.league.get(act + "_P", 0.0)
+            lg_pps = lpts / la if la else 0.0
+            for t, a in self.allowed.items():
+                A, P = a.get(act + "_A", 0.0), a.get(act + "_P", 0.0)
+                act_def.setdefault(t, {})[act] = {"freq": 100 * A / a["poss"], "pps": (P + lg_pps * ACTION_PRIOR) / (A + ACTION_PRIOR),
+                                                  "pps_raw": P / A if A else None, "shots": A, "pps_lg": lg_pps,
+                                                  "freq_lg": 100 * la / lp}
+            for t, o in self.offense.items():
+                act_off.setdefault(t, {})[act] = {"freq": 100 * o.get(act + "_A", 0.0) / o["poss"]}
+        return StyleTable(def_factor, per_game, pnr, vs_pnr, share, dict(self.games), act_def, act_off)
 
 
 def player_totals(lines) -> dict[str, float]:
@@ -203,6 +240,11 @@ def _ranks(values: dict[str, float], high_first: bool = True) -> dict[str, int]:
     return {t: i for i, t in enumerate(order, 1)}
 
 
+def action_meta() -> list[dict]:
+    return [{"key": k, "label": l, "how": h, "trust_pps": trust(ACTION_RELIABILITY[k][0]),
+             "trust_off": trust(ACTION_RELIABILITY[k][2])} for k, l, h in ACTIONS]
+
+
 def team_report(table: StyleTable) -> dict:
     """Per-team summary for the Matchups tab: shot types allowed (per game and rank), pick-and-roll rate,
     and defense vs pick-and-roll-heavy offenses. Rank 1 = allows the most / runs the most."""
@@ -210,6 +252,9 @@ def team_report(table: StyleTable) -> dict:
     ranks = {k: _ranks({t: table.factor(t, k) for t in teams}) for k in DEF_KEYS}
     pnr_rank = _ranks({t: table.pnr_index.get(t, 1.0) for t in teams})
     vs_rank = _ranks({t: table.vs_pnr.get(t, {}).get("diff", 0.0) for t in teams})
+    act_pps_rank = {a: _ranks({t: table.actions_def[t][a]["pps"] for t in teams if t in table.actions_def}) for a, _, _ in ACTIONS}
+    act_freq_rank = {a: _ranks({t: table.actions_def[t][a]["freq"] for t in teams if t in table.actions_def}) for a, _, _ in ACTIONS}
+    act_off_rank = {a: _ranks({t: table.actions_off.get(t, {}).get(a, {}).get("freq", 0.0) for t in teams}) for a, _, _ in ACTIONS}
     out = {}
     for t in teams:
         pg = table.def_per_game[t]
@@ -220,5 +265,15 @@ def team_report(table: StyleTable) -> dict:
             "pnr_rate": round(table.pnr_index.get(t, 1.0) - 1, 3), "pnr_rank": pnr_rank.get(t),
             "vs_pnr": ({"diff": round(table.vs_pnr[t]["diff"], 1), "rank": vs_rank[t],
                         "games": table.vs_pnr[t]["games_hi"]} if t in table.vs_pnr else None),
+            "actions": {act: {"freq": round(table.actions_def[t][act]["freq"], 1),
+                              "freq_rank": act_freq_rank[act].get(t),
+                              "pps": round(table.actions_def[t][act]["pps"], 3),
+                              "pps_vs": round(table.actions_def[t][act]["pps"] / table.actions_def[t][act]["pps_lg"] - 1, 3)
+                                        if table.actions_def[t][act]["pps_lg"] else 0.0,
+                              "pps_rank": act_pps_rank[act].get(t),
+                              "off_freq": round(table.actions_off.get(t, {}).get(act, {}).get("freq", 0.0), 1),
+                              "off_rank": act_off_rank[act].get(t),
+                              "trust_pps": trust(ACTION_RELIABILITY[act][0]), "trust_freq": trust(ACTION_RELIABILITY[act][1])}
+                        for act, _, _ in ACTIONS} if t in table.actions_def else {},
         }
     return out

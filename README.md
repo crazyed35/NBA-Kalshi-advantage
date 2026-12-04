@@ -82,7 +82,14 @@ The **Matchups** tab shows, for each team on the board:
   allowed to centers), with the per-possession NBA rank.
 - **Defense vs shot type:** points allowed per game on rim finishes (cuts, rolls, lobs), drives, pull-ups,
   spot-up jumpers and putbacks; pull-up vs catch-and-shoot threes; assists on rim finishes and threes.
-- **Pick-and-roll:** each offense's pick-and-roll rate and each defense's results against pick-and-roll-heavy teams.
+- **How they defend each action:** pick-and-roll ball handler, isolation, post-ups, cuts, spot-up & off-screen
+  jumpers, transition and putbacks: how often opponents run each against this defense (per 100 possessions), the
+  points per shot allowed (with NBA rank), and how often tonight's opponent runs it. Estimated from ESPN shot
+  labels, shot distance and the game clock (iso = step-backs and long fadeaways/turnarounds; post = hooks and short
+  turnarounds; cuts = ESPN's "cutting" shots; transition = shots within 7 seconds of a defensive rebound or steal).
+  Each points-per-shot number has a trust tag from a split-half test: offenses' action habits are steady
+  (0.6–0.85), defensive efficiency has some signal for cuts, transition, pick-and-roll and isolation (0.3–0.5) and
+  is mostly noise for post-ups, spot-ups and putbacks.
 
 These come from ESPN play-by-play shot labels (`app/playtypes.py`). ESPN doesn't tag pick-and-roll and NBA.com's
 tracking data (which does) can't be reached from here or from Render, so the pick-and-roll rate is a proxy:
