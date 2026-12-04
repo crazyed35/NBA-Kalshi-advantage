@@ -113,10 +113,10 @@ const PickLog = (function () {
     if (typeof SHOTS === "undefined") return null;
     return el("div", { class: "shot-legend", "aria-label": "Shot rating legend" },
       el("span", { class: "secondary", text: "Shot ratings:" }),
-      SHOTS.map(([min, label, cls], i) => {
+      SHOTS.map(([min, label, cls, icon], i) => {
         const hi = i ? SHOTS[i - 1][0] : null;
         const range = hi == null ? `${Math.round(100 * min)}%+` : min === 0 ? `under ${Math.round(100 * hi)}%` : `${Math.round(100 * min)}–${Math.round(100 * hi)}%`;
-        return el("span", { class: "shot " + cls }, `🏀 ${label} · ${range}`);
+        return el("span", { class: "shot " + cls }, `${icon} ${label} · ${range}`);
       }));
   }
 

@@ -557,13 +557,13 @@ function findOpp(ticker, side) {
 const betText = (side, k, stat) => side === "YES" ? `OVER: ${k}+ ${stat}` : `UNDER: fewer than ${k} ${stat}`;
 
 /* Every line rated as a basketball shot with about the same NBA make rate as the bet's chance of hitting. */
-const SHOTS = [[0.88, "Uncontested dunk", "dunk"], [0.74, "Free throw", "ft"], [0.58, "Wide-open layup", "layup"],
-  [0.44, "Open floater", "floater"], [0.36, "Wide-open corner three", "corner"], [0.28, "Above-the-break three", "atb"],
-  [0.20, "Contested step-back three", "stepback"], [0.10, "Logo three", "logo"], [0, "Half-court heave", "heave"]];
+const SHOTS = [[0.88, "Uncontested dunk", "dunk", "🔨"], [0.74, "Free throw", "ft", "🎯"], [0.58, "Wide-open layup", "layup", "🧈"],
+  [0.44, "Open floater", "floater", "🪶"], [0.36, "Wide-open corner three", "corner", "📐"], [0.28, "Above-the-break three", "atb", "🏹"],
+  [0.20, "Contested step-back three", "stepback", "😬"], [0.10, "Logo three", "logo", "🚀"], [0, "Half-court heave", "heave", "🙏"]];
 const shotOf = (p) => p == null ? null : SHOTS.find(([min]) => p >= min);
 function shotBadge(p) {
   const s = shotOf(p);
-  return s ? el("span", { class: "shot " + s[2], title: `${pct(p)} to hit: about as likely as an NBA player making a ${s[1].toLowerCase()}` }, "🏀 " + s[1]) : null;
+  return s ? el("span", { class: "shot " + s[2], title: `${pct(p)} to hit: about as likely as an NBA player making a ${s[1].toLowerCase()}` }, s[3] + " " + s[1]) : null;
 }
 
 function pickList(lst, empty, hr, showGame) {
@@ -635,7 +635,7 @@ function renderPicks() {
   $("view-picks").replaceChildren(
     typeof PickLog !== "undefined" ? PickLog.section() : null,
     ...statCards,
-    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; grouped by stat in this order: points, rebounds, assists, threes, PRA (up to two per stat on each side, per game and across the night). Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Each line's 🏀 badge is a shot NBA players make about as often as the bet hits (legend above). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; grouped by stat in this order: points, rebounds, assists, threes, PRA (up to two per stat on each side, per game and across the night). Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Each line's shot badge is a shot NBA players make about as often as the bet hits (legend above). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();
 }

@@ -55,9 +55,9 @@ For each upcoming game, the **Our picks** tab lists:
   PRA and Threes across every game. When nothing qualifies it says there's nothing super favorable tonight; when
   Kalshi hasn't posted a game's props yet it says so.
 - **Shot rating:** every pick and best-EV line is labelled with a basketball shot that NBA players make about as
-  often as the bet hits: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+),
-  wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three
-  (10%+), half-court heave (under 10%). Solid picks sit on the left and Deep shots on the right, one row per stat
+  often as the bet hits: 🔨 uncontested dunk (88%+), 🎯 free throw (74%+), 🧈 wide-open layup (58%+), 🪶 open
+  floater (44%+), 📐 wide-open corner three (36%+), 🏹 above-the-break three (28%+), 😬 contested step-back three
+  (20%+), 🚀 logo three (10%+), 🙏 half-court heave (under 10%). A legend sits in the pick-record box. Solid picks sit on the left and Deep shots on the right, one row per stat
   (points, rebounds, assists, threes, PRA) so each stat starts on the same line on both sides, with Best EV
   lines underneath.
 - **Our pick record** (top of the tab): hit rate, expected hit rate, and profit/ROI on $1 a pick after fees, for
