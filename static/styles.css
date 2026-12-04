@@ -305,3 +305,118 @@ p.small { font-size: 12px; margin: 4px 0; }
   .actions-table td[data-label]::before { content: attr(data-label); display: block; font-size: 10px; color: var(--text-secondary); line-height: 1.2; margin-bottom: 1px; }
 }
 @media (max-width: 640px) { .actions-table td { min-width: 0; } .actions-table .trust { display: table; margin-top: 2px; } }
+
+/* ---------- polish (visual refresh) ---------- */
+:root { --radius: 14px; --card-shadow: 0 1px 2px rgba(16,24,40,.04), 0 4px 14px rgba(16,24,40,.05); }
+:root[data-theme="dark"] { --card-shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.25); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --card-shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.25); } }
+body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-feature-settings: "cv11", "ss01"; letter-spacing: -.003em; }
+h1, h2, h3 { letter-spacing: -.015em; }
+
+/* header + sticky tab bar */
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand .logo { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 2px 6px rgba(244,114,48,.35)); }
+.brand h1 { font-size: 22px; font-weight: 800; }
+.top { padding-top: 16px; padding-bottom: 12px; }
+#status-text { font-size: 12.5px; }
+.status .btn { border-radius: 10px; padding: 7px 13px; }
+.tabs { position: sticky; top: 0; z-index: 9; gap: 4px; padding: 8px 24px; border-bottom: 1px solid var(--border);
+        background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.6) blur(12px); -webkit-backdrop-filter: saturate(1.6) blur(12px);
+        scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { border-radius: 999px; padding: 7px 14px; border-bottom: 0; font-weight: 500; transition: background .15s, color .15s; }
+.tab:hover { background: var(--surface-2); color: var(--text-primary); }
+.tab.active { background: var(--accent); color: var(--on-accent, #fff); font-weight: 650; border-bottom: 0; box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tab.active .count { color: inherit; opacity: .8; }
+.count { margin-left: 2px; }
+
+/* cards, tiles, tables */
+.tile, .table-wrap, .inj-card, .prose, .filters { border-radius: var(--radius); box-shadow: var(--card-shadow); }
+.tile { padding: 14px 16px; }
+.tile .k { text-transform: uppercase; letter-spacing: .05em; font-size: 11px; font-weight: 600; }
+.tile .v { font-size: 24px; font-weight: 750; letter-spacing: -.02em; }
+.inj-card { padding: 16px 18px 10px; margin-bottom: 16px; }
+.inj-card h3 { font-size: 17px; font-weight: 700; }
+th { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+tbody tr { transition: background .12s; }
+td .primary { font-weight: 650; }
+.btn { transition: border-color .15s, background .15s, transform .05s; }
+.btn:active { transform: translateY(1px); }
+.btn.small { padding: 3px 10px; font-size: 12px; border-radius: 8px; }
+
+/* filters as one panel */
+.filters { margin: 14px 24px 12px; padding: 12px 16px; background: var(--surface-1); border: 1px solid var(--border); }
+.filters select, .filters input[type=search] { border-radius: 9px; padding: 7px 9px; background: var(--surface-2); border-color: transparent; }
+.filters select:focus, .filters input:focus, .form input:focus, .form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filters label { font-weight: 500; }
+
+/* badges */
+.side { border-radius: 7px; }
+.side.YES { background: color-mix(in srgb, var(--good) 9%, transparent); }
+.side.NO { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.chip { padding: 2px 9px; }
+.bet-status.won { background: color-mix(in srgb, var(--good) 10%, transparent); }
+.bet-status.lost { background: color-mix(in srgb, var(--bad) 9%, transparent); }
+
+.foot { text-align: center; max-width: 820px; margin: 0 auto; line-height: 1.6; }
+.drawer { border-radius: 16px 0 0 16px; }
+
+@media (max-width: 720px) {
+  .tabs { padding: 8px 12px; }
+  .filters { margin: 10px 12px; padding: 10px 12px; }
+  .brand .logo { width: 32px; height: 32px; }
+  .brand h1 { font-size: 19px; }
+  .sub { font-size: 12px; }
+  .top { flex-wrap: nowrap; align-items: flex-start; padding-bottom: 6px; }
+  .top .sub { display: none; }
+  .status { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .status .lbl { display: none; }
+  .status .btn { padding: 6px 10px; }
+  #status-text { order: 9; width: 100%; text-align: right; font-size: 11.5px; }
+  .drawer { border-radius: 0; }
+}
+
+/* ---------- parlays ---------- */
+.pick-box { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; margin: 2px 0 0; }
+.leg-tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--accent); }
+.parlay-bar { position: sticky; bottom: 14px; z-index: 8; margin: 14px auto 0; max-width: 560px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px 10px 16px; background: var(--surface-1); border: 1px solid var(--accent); border-radius: 999px; box-shadow: var(--shadow); font-weight: 600; flex-wrap: wrap; }
+.parlay-bar .btn[disabled] { opacity: .55; cursor: not-allowed; filter: none; }
+.parlays h3, .bets-head h3 { margin: 6px 0 10px; font-size: 16px; }
+.bets-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.parlay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.parlay-card { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); box-shadow: var(--card-shadow); padding: 12px 14px; cursor: pointer; transition: transform .12s, box-shadow .12s; }
+.parlay-card:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.parlay-card.won { border-left-color: var(--good); } .parlay-card.lost { border-left-color: var(--bad); } .parlay-card.void { border-left-color: var(--text-secondary); }
+.parlay-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.parlay-top .primary { font-weight: 700; } .parlay-top .secondary { color: var(--text-secondary); font-size: 12px; }
+.parlay-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-weight: 700; }
+.parlay-right .secondary { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.parlay-leglist, .parlay-legs { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; gap: 5px; font-size: 13px; }
+.parlay-legs { margin: 14px 0; }
+.parlay-leglist li, .parlay-legs li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.leg-icon { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; flex: none; background: var(--surface-2); color: var(--text-secondary); }
+.leg-icon.won { background: var(--good-fill); color: #fff; } .leg-icon.lost { background: var(--bad-fill); color: #fff; } .leg-icon.open { color: var(--accent); }
+.parlay-card .small { font-size: 12px; color: var(--text-secondary); }
+.form .check-row { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--text-primary); font-size: 13px; }
+.form .check-row input { width: 17px; height: 17px; margin-top: 1px; accent-color: var(--accent); flex: none; padding: 0; }
+@media (max-width: 640px) { .parlay-grid { grid-template-columns: 1fr; } .parlay-bar { border-radius: 14px; bottom: 8px; } }
+@media (max-width: 720px) {
+  .top { flex-wrap: wrap; align-items: center; row-gap: 2px; }
+  .brand { flex: 1 1 auto; min-width: 0; }
+  .brand h1 { white-space: nowrap; }
+  .status { display: contents; }
+  .status .btn { flex: none; }
+  #status-text { order: 9; width: 100%; text-align: left; padding-left: 44px; }
+  .bets-head { margin-top: 12px; }
+  .bets-head .small { width: 100%; margin: -6px 0 6px; }
+}
+.sm-only { display: none; }
+@media (max-width: 720px) {
+  .sm-only { display: inline; }
+  #view-bets td .primary { font-size: 13px; }
+  #view-bets .leg-tag { display: block; margin-left: 0; }
+  #view-bets th, #view-bets td { padding-left: 7px; padding-right: 7px; }
+}
+.tiles:empty { display: none; }
+#view-bets td:nth-child(4) > span { white-space: nowrap; }

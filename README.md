@@ -34,6 +34,12 @@ site's EV predicted vs what happened, and the current Kalshi price of open bets.
 from Kalshi's results (`/api/markets`). Bets are stored in your browser: use **Backup** / **Restore** (JSON) to
 keep them safe or move devices, and **Export CSV** for a spreadsheet.
 
+**Parlays.** Track each leg as its own bet, then tick 2 or more bets in My bets and press **Combine into a parlay**.
+Enter what you staked and the total payout (it is pre-filled from the legs' Kalshi prices). The parlay settles from
+its legs: any leg loses → lost, all legs win → won. It shows our chance when placed (legs multiplied together,
+with a warning for same-game legs, which are linked) and the market's live chance while it's open. Tick
+"I only bet these legs inside the parlay" so the legs' own prices don't count twice in your record and profit.
+
 ## Themes
 
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
