@@ -232,3 +232,42 @@ label.inline select { max-width: 100%; }
 @media (max-width: 640px) { .stat-grid { grid-template-columns: 1fr; } }
 .stat-block h4 { margin-top: 10px; }
 .stat-block .sub { font-size: 12px; font-weight: 600; margin: 6px 0 2px; }
+/* T-chart: solid picks left, home runs right */
+.tchart { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0; }
+.tchart > div { min-width: 0; padding: 0 16px 4px 0; }
+.tchart > div + div { border-left: 2px solid var(--border); padding: 0 0 4px 16px; }
+.tchart .sub { display: none; }
+.tchart.head h4 { margin-bottom: 0; }
+.stat-block { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
+.stat-name { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
+.tchart ol.picks { padding-left: 18px; }
+.tchart ol.picks > li { margin-bottom: 8px; }
+.tchart .pick-head { gap: 2px 4px; font-size: 13px; }
+.tchart ul.reasons { font-size: 12px; }
+@media (max-width: 760px) {
+  .tchart { grid-template-columns: 1fr; }
+  .tchart > div + div { border-left: 0; border-top: 1px dashed var(--border); padding: 6px 0 0; }
+  .tchart .sub { display: block; }
+  .tchart.head { display: none; }
+}
+/* pick rows: who + Details, then the bet */
+.pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
+.pick-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-head .btn.small { margin-left: 0; flex: none; }
+.pick-bet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 13px; }
+.shot { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; white-space: nowrap;
+        background: var(--chip); color: var(--text-primary); border: 1px solid var(--border); }
+.shot.dunk, .shot.ft { border-color: var(--good); }
+.shot.logo, .shot.heave { border-color: var(--bad); }
+.shot-inline { display: none; margin-top: 3px; }
+@media (max-width: 640px) {
+  .best-ev .shot-inline { display: block; }
+  .best-ev th:nth-child(3), .best-ev td:nth-child(3) { display: none; }
+}
+.grade-inline { display: none; }
+@media (max-width: 640px) {
+  .best-ev th, .best-ev td { padding-left: 6px; padding-right: 6px; }
+  .best-ev .grade-inline { display: inline; }
+  .best-ev th:nth-child(6), .best-ev td:nth-child(6) { display: none; }
+}
+@media (max-width: 640px) { .best-ev .shot { white-space: normal; } }

@@ -1,4 +1,4 @@
-/* Pick record: every Solid pick and Home run the Our picks tab shows is logged in this browser the first time it
+/* Pick record: every Solid pick and Deep shot the Our picks tab shows is logged in this browser the first time it
    appears (price, our win probability, EV at that moment), then graded automatically from Kalshi's final result.
    The free server forgets everything when it sleeps, so the history lives here (localStorage), like My bets.
    A pick that later drops off the list still counts: it was recommended. */
@@ -89,13 +89,13 @@ const PickLog = (function () {
       box.replaceChildren(
         el("h3", null, "Our pick record ", el("span", { class: "secondary", text: "(this browser)" })),
         el("label", { class: "inline" }, "Show ", range),
-        el("div", { class: "summary-tiles" }, tile("Solid picks", stats("solid", days)), tile("Home runs", stats("hr", days))),
-        el("p", { class: "secondary", text: "Logged here the first time each pick appears, at the price shown then, and graded from Kalshi's final result. \"We expected\" is our average win probability for those picks: hitting near it means the probabilities are honest. Home runs are supposed to lose most of the time; judge them on profit, not hit rate. Small samples swing a lot, so give it a few hundred picks. Only picks shown while this site was open in this browser are counted." }),
+        el("div", { class: "summary-tiles" }, tile("Solid picks", stats("solid", days)), tile("Deep shots", stats("hr", days))),
+        el("p", { class: "secondary", text: "Logged here the first time each pick appears, at the price shown then, and graded from Kalshi's final result. \"We expected\" is our average win probability for those picks: hitting near it means the probabilities are honest. Deep shots are supposed to miss most of the time; judge them on profit, not hit rate. Small samples swing a lot, so give it a few hundred picks. Only picks shown while this site was open in this browser are counted." }),
         recent.length ? el("details", null, el("summary", { text: "Recent results" }),
           el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
             el("thead", null, el("tr", null, ["Game", "Pick", "Type", "Price", "Our %", "Result"].map((h) => el("th", { text: h })))),
             el("tbody", null, recent.map((r) => el("tr", null, el("td", { text: r.game }), el("td", { text: r.label }),
-              el("td", { text: r.type === "hr" ? "Home run" : "Solid" }), el("td", { class: "num", text: Math.round(100 * r.price) + "¢" }),
+              el("td", { text: r.type === "hr" ? "Deep shot" : "Solid" }), el("td", { class: "num", text: Math.round(100 * r.price) + "¢" }),
               el("td", { class: "num", text: pct(r.win_prob) }),
               el("td", { class: r.status === "won" ? "pos" : "neg", text: r.status === "won" ? "Hit" : "Missed" }))))))) : null,
         el("div", { class: "links", style: "margin-top:6px" },

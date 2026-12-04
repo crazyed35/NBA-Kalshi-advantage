@@ -49,13 +49,18 @@ For each upcoming game, the **Our picks** tab lists:
   average (so the role that produced past results is still there). Matchup, teammates out and line movement
   rank them further. Hit streaks never qualify a pick on their own: a streak 25+ points above tonight's fair
   probability is flagged "hot streak, expect it to cool off". Each pick lists its reasons.
-- **Home runs** (up to 5 per game): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
+- **Deep shots** (up to 5 per game): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
   and the payout multiple; most lose, so stake small.
-- **Best by stat:** for each night, the best 1–2 Solid picks and 1–2 Home runs for Points, Rebounds, Assists,
+- **Best by stat:** for each night, the best 1–2 Solid picks and 1–2 Deep shots for Points, Rebounds, Assists,
   PRA and Threes across every game. When nothing qualifies it says there's nothing super favorable tonight; when
   Kalshi hasn't posted a game's props yet it says so.
+- **Shot rating:** every pick and best-EV line is labelled with a basketball shot that NBA players make about as
+  often as the bet hits: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+),
+  wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three
+  (10%+), half-court heave (under 10%). Solid picks sit on the left and Deep shots on the right, with Best EV
+  lines underneath.
 - **Our pick record** (top of the tab): hit rate, expected hit rate, and profit/ROI on $1 a pick after fees, for
-  Solid picks and Home runs separately (all time / 7 / 30 days), plus recent results and CSV export. Each pick is
+  Solid picks and Deep shots separately (all time / 7 / 30 days), plus recent results and CSV export. Each pick is
   logged in your browser the first time it's shown, at that price, and graded automatically from Kalshi's final
   result. The free server's disk is wiped when it sleeps, so the record lives in the browser like My bets: it
   only counts picks shown while the site was open there.

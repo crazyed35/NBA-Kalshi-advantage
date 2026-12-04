@@ -556,15 +556,27 @@ function findOpp(ticker, side) {
 }
 const betText = (side, k, stat) => side === "YES" ? `OVER: ${k}+ ${stat}` : `UNDER: fewer than ${k} ${stat}`;
 
+/* Every line rated as a basketball shot with about the same NBA make rate as the bet's chance of hitting. */
+const SHOTS = [[0.88, "Uncontested dunk", "dunk"], [0.74, "Free throw", "ft"], [0.58, "Wide-open layup", "layup"],
+  [0.44, "Open floater", "floater"], [0.36, "Wide-open corner three", "corner"], [0.28, "Above-the-break three", "atb"],
+  [0.20, "Contested step-back three", "stepback"], [0.10, "Logo three", "logo"], [0, "Half-court heave", "heave"]];
+const shotOf = (p) => p == null ? null : SHOTS.find(([min]) => p >= min);
+function shotBadge(p) {
+  const s = shotOf(p);
+  return s ? el("span", { class: "shot " + s[2], title: `${pct(p)} to hit: about as likely as an NBA player making a ${s[1].toLowerCase()}` }, "🏀 " + s[1]) : null;
+}
+
 function pickList(lst, empty, hr, showGame) {
   return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
-        el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` (${p.game})` : ""} · ` }),
-        el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
-        el("span", { class: "secondary", text: ` · buy ${p.side} at ${price(p.price)} · ` }),
-        el("span", { class: "chance", text: `${pct(p.win_prob)} to hit` + (hr && p.payout ? ` · pays ${p.payout}x` : "") }), " · ",
-        evCell(p), " ", gradeCell(p),
+        el("div", { class: "pick-who" }, el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` · ${p.game}` : ""}` })),
         el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
+      el("div", { class: "pick-bet" },
+        el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
+        shotBadge(p.win_prob),
+        el("span", { class: "secondary", text: `buy ${p.side} at ${price(p.price)}` }),
+        el("span", { class: "chance", text: `${pct(p.win_prob)} to hit` + (hr && p.payout ? ` · pays ${p.payout}x` : "") }),
+        evCell(p), gradeCell(p)),
       p.reasons.length ? el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))) : null)))
       : el("p", { class: "secondary", text: empty });
 }
@@ -580,16 +592,18 @@ function renderPicks() {
     if (!posted && !pk.best_ev.length) return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
       el("p", { class: "secondary", text: "Kalshi hasn't posted player props for this game yet (or DraftKings has no lines). Check back closer to the game." }));
     const favs = pickList(pk.favorites, "Nothing super favorable in this game tonight, in our opinion: no 40%+ bet has a real edge backed by DraftKings, the projection and a steady role.", false);
-    const hrs = pickList(pk.home_runs || [], "No home runs in this game tonight, in our opinion: no long shot is priced below its fair odds.", true);
-    const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
-      el("thead", null, el("tr", null, ["Line", "Bet", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
+    const hrs = pickList(pk.home_runs || [], "No deep shots worth taking in this game tonight, in our opinion: no long shot is priced below its fair odds.", true);
+    const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table best-ev" },
+      el("thead", null, el("tr", null, ["Line", "Bet", "Shot", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
       el("tbody", null, pk.best_ev.map((l) => el("tr", { class: "clickable", onclick: () => { const o = findOpp(l.ticker, l.side); if (o) (l.kind === "prop" ? openProp : openGame)(o); } },
-        el("td", { text: l.label }), el("td", null, el("span", { class: "side " + l.side, text: l.kind === "prop" ? (l.side === "YES" ? "OVER (YES)" : "UNDER (NO)") : l.side })),
-        el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l)), el("td", null, gradeCell(l)))))))
+        el("td", null, el("div", { text: l.label }), el("div", { class: "shot-inline" }, shotBadge(l.win_prob))), el("td", null, el("span", { class: "side " + l.side, text: l.kind === "prop" ? (l.side === "YES" ? "OVER (YES)" : "UNDER (NO)") : l.side })),
+        el("td", null, shotBadge(l.win_prob)),
+        el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l), el("span", { class: "grade-inline" }, " ", gradeCell(l))), el("td", null, gradeCell(l)))))))
       : el("p", { class: "secondary", text: "No positive-EV lines right now." });
     return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
-      el("h4", { text: "Solid picks · 40%+ to hit (up to 5)" }), favs,
-      el("h4", { text: "Home runs · long shots worth a small bet (up to 5)" }), hrs,
+      el("div", { class: "tchart" },
+        el("div", null, el("h4", { text: "Solid picks · 40%+ to hit" }), favs),
+        el("div", null, el("h4", { text: "Deep shots · long shots worth a small bet" }), hrs)),
       el("h4", { text: "Best EV lines" }), best);
   });
   const BY_STAT = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["pra", "Pts+Reb+Ast"], ["fg3m", "Threes"]];
@@ -600,16 +614,16 @@ function renderPicks() {
   const statCards = f.game ? [] : sDays.filter((day) => games.some((g) => usDay(g.time) === day)).map((day) =>
     el("section", { class: "inj-card" },
       el("h3", null, "Best by stat", el("span", { class: "secondary", text: ` · ${dayLabel(day)} · one or two per stat across every game` })),
-      el("div", { class: "stat-grid" }, BY_STAT.map(([k, label]) => el("div", { class: "stat-block" },
-        el("h4", { text: label }),
-        el("div", { class: "sub", text: "Solid (40%+ to hit)" }),
-        pickList(upcoming(((PBS.solid || {})[day] || {})[k]), `Nothing super favorable for ${label.toLowerCase()} tonight, in our opinion.`, false, true),
-        el("div", { class: "sub", text: "Home run (long shot)" }),
-        pickList(upcoming(((PBS.hr || {})[day] || {})[k]), `No ${label.toLowerCase()} long shot priced well enough tonight, in our opinion.`, true, true))))));
+      el("div", { class: "tchart head" }, el("h4", { text: "Solid · 40%+ to hit" }), el("h4", { text: "Deep shot · long shot" })),
+      BY_STAT.map(([k, label]) => el("div", { class: "stat-block" },
+        el("div", { class: "stat-name", text: label }),
+        el("div", { class: "tchart" },
+          el("div", null, el("div", { class: "sub", text: "Solid" }), pickList(upcoming(((PBS.solid || {})[day] || {})[k]), `Nothing super favorable for ${label.toLowerCase()} tonight, in our opinion.`, false, true)),
+          el("div", null, el("div", { class: "sub", text: "Deep shot" }), pickList(upcoming(((PBS.hr || {})[day] || {})[k]), `No ${label.toLowerCase()} long shot priced well enough tonight.`, true, true)))))));
   $("view-picks").replaceChildren(
     typeof PickLog !== "undefined" ? PickLog.section() : null,
     ...statCards,
-    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Home runs = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and five per section per game, plus one or two per stat (Points, Rebounds, Assists, PRA, Threes) across the night. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Deep shots = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and five per section per game, plus one or two per stat (Points, Rebounds, Assists, PRA, Threes) across the night. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). Every line is also rated as a basketball shot with about the same NBA make rate as its chance of hitting: uncontested dunk (88%+), free throw (74%+), wide-open layup (58%+), open floater (44%+), wide-open corner three (36%+), above-the-break three (28%+), contested step-back three (20%+), logo three (10%+), half-court heave (under 10%). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();
 }

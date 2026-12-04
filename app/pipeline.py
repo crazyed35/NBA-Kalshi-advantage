@@ -644,10 +644,12 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
             return res
 
         lines = [{"kind": "prop", "ticker": o["ticker"], "label": f"{o['player']} {o['threshold']}+ {o['stat_label']}",
-                  "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"], "kalshi_url": o.get("kalshi_url")}
+                  "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"], "kalshi_url": o.get("kalshi_url"),
+                  "win_prob": round(o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"], 3)}
                  for o in props if o["ev"] > 0]
         lines += [{"kind": "game", "ticker": o["ticker"], "label": o["title"], "side": o["side"], "price": o["price"],
-                   "ev": o["ev"], "grade": o.get("grade", "C"), "kalshi_url": o.get("kalshi_url")}
+                   "ev": o["ev"], "grade": o.get("grade", "C"), "kalshi_url": o.get("kalshi_url"),
+                   "win_prob": round(o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"], 3) if o.get("fair_prob") is not None else None}
                   for o in game_opps if o.get("game") == lab and not o.get("live") and o["ev"] > 0]
         lines.sort(key=lambda x: -x["ev"])
         out[lab] = {"favorites": top(solid, SOLID_PER_GAME), "home_runs": top(longs, SOLID_PER_GAME), "best_ev": lines[:5]}
