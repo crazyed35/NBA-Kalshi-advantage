@@ -423,9 +423,11 @@ async def build_board() -> dict:
         if g:
             inj = {}
             for t in (g.away, g.home):
-                inj[t] = [{**r, "label": _status_label(r),
-                           "affects": sorted(affected.get(r["id"], {}).items(), key=lambda x: -abs(x[1]))[:6]}
-                          for r in inj_report.get(t, [])]
+                inj[t] = []
+                for r in inj_report.get(t, []):
+                    aff = sorted(affected.get(r["id"], {}).items(), key=lambda x: -abs(x[1]))[:6]
+                    inj[t].append({**r, "label": _status_label(r), "affects": aff,
+                                   "impact": _impact(r, t, team_hist.get(t, []), aff)})
             games_out.append({"label": f"{g.away} @ {g.home}", "time": g.date, "status": g.status_detail,
                               "live": g.status != "STATUS_SCHEDULED", "spread_home": g.spread_home, "total": g.total,
                               "away": g.away, "home": g.home, "injuries": inj})
@@ -478,6 +480,51 @@ def _style_info(stat: str, diet, tot, adj: dict, rep, opp: str) -> Optional[dict
         rk = f"{_ordinal(a['rank'])} most in the NBA" if a["rank"] <= 15 else f"{_ordinal(31 - a['rank'])} fewest in the NBA"
         out["note"] = f"{share:.0%} {what} come from {label}; {opp} allows {a['vs_avg']:+.0%} on those ({rk})"
     return out
+
+
+def _impact(r: dict, team: str, games: list, affects: list) -> dict:
+    """How much it matters whether this player plays: their role when they do play this season, how long the
+    team has gone without them, and which teammates' projections move. Always returns a sentence."""
+    name = r.get("name", "This player")
+    pid = r["id"]
+    tg = sorted((g for g in games if team in (g.home, g.away)), key=lambda g: g.tip)
+    gp, mins, pts, share, streak = 0, 0.0, 0.0, 0.0, 0
+    for g in tg:
+        rows = [p for p in g.players if p.team == team]
+        me = next((p for p in rows if p.id == pid and p.min > 0), None)
+        if me:
+            gp += 1; mins += me.min; pts += me.pts
+            tot = sum(p.pts for p in rows) or 1
+            share += me.pts / tot
+    for g in reversed(tg):
+        if any(p.id == pid and p.min > 0 for p in g.players):
+            break
+        streak += 1
+    if gp == 0:
+        return {"level": "minimal", "gp": 0, "text": f"{name} hasn't played for {team} this season, so the team's "
+                "current rotation and every teammate's usage already reflect them not being there. Playing or not "
+                "won't move anyone's projection much."}
+    mpg, ppg, sh = mins / gp, pts / gp, share / gp
+    level = "major" if (sh >= 0.15 or mpg >= 28) else "moderate" if (sh >= 0.08 or mpg >= 18) else "minimal"
+    role = f"{mpg:.0f} min, {ppg:.1f} pts ({sh:.0%} of team points) in {gp} game{'s' if gp != 1 else ''}"
+    absent = (f" The team has played {streak} straight without them, so recent numbers already reflect the absence;"
+              f" a return would take minutes and shots back from teammates." if streak >= 3 else "")
+    who = ", ".join(n for n, _ in affects[:3])
+    if level == "minimal":
+        text = (f"Little impact either way: {role}. Whether {name} plays or sits, teammates' minutes and usage "
+                f"barely change, so no props move much because of it.{absent if streak >= 3 and gp >= 5 else ''}")
+    elif level == "moderate":
+        text = (f"Some impact: {role}. A rotation player, so sitting frees up a few minutes and shots"
+                + (f" (biggest beneficiaries: {who})" if who else "") + f".{absent}")
+    elif sh < 0.11:
+        text = (f"Big impact on the rotation: {role}. A heavy-minutes player who isn't a big scorer, so sitting "
+                f"reshuffles minutes, rebounds and defense more than shots"
+                + (f" (biggest beneficiaries: {who})" if who else "") + f".{absent}")
+    else:
+        text = (f"Big impact: {role}. A core player; sitting shifts real usage to teammates"
+                + (f" (biggest beneficiaries: {who})" if who else "") + f" and moves the team's projected scoring.{absent}")
+    return {"level": level, "gp": gp, "mpg": round(mpg, 1), "ppg": round(ppg, 1), "share": round(sh, 3),
+            "out_streak": streak, "text": text}
 
 
 def _pick_reasons(o: dict) -> tuple[float, list[str], dict]:

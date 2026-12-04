@@ -178,3 +178,17 @@ def test_streak_alone_is_not_a_solid_pick():
     assert _picks([thin], [], [{"label": "A @ B", "live": False}])["A @ B"]["favorites"] == []
     _, why, _ = _pick_reasons({**base, "proj_mean": 12.0, "proj_minutes": 30.0, "recent_min": [30.0] * 10})
     assert any("hot streak" in w for w in why)
+
+
+def test_injury_impact_always_has_text():
+    import datetime as dt
+    from app.history import HistGame, PlayerLine
+    from app.pipeline import _impact
+    def line(pid, team, mins, pts):
+        return PlayerLine(pid, pid, team, False, mins, pts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    games = [HistGame(str(i), dt.date(2026, 11, i + 1), f"2026-11-{i + 1:02d}T00:00Z", "SA", "DAL", 110, 100, None, None,
+                      [line("star", "SA", 34, 28), line("bench", "SA", 12, 4), line("x", "SA", 30, 78)]) for i in range(10)]
+    low = _impact({"id": "bench", "name": "Bench Guy"}, "SA", games, [])
+    assert low["level"] == "minimal" and "barely change" in low["text"]
+    assert _impact({"id": "star", "name": "Star"}, "SA", games, [])["level"] == "major"
+    assert "hasn't played" in _impact({"id": "new", "name": "New"}, "SA", games, [])["text"]

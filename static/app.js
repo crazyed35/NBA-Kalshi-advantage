@@ -501,25 +501,29 @@ function renderInjuries() {
   const f = filters();
   const games = (S.board.games || []).filter((g) => (f.live || !g.live) && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
   const q = f.q;
-  const cards = games.map((g) => {
+  const hit = (g) => !q || [g.away, g.home].some((t) => ((g.injuries || {})[t] || []).some((r) => (r.name + " " + t).toLowerCase().includes(q)));
+  const cards = games.filter(hit).map((g) => {
     const teams = [g.away, g.home].map((t) => {
       const lst = ((g.injuries || {})[t] || []).filter((r) => !q || (r.name + " " + t).toLowerCase().includes(q));
       return el("div", { class: "inj-team" }, el("h4", { text: t }),
         lst.length ? el("table", { class: "small-table" },
-          el("thead", null, el("tr", null, ["Player", "Status", "Our call", "Why", "Boosts"].map((h) => el("th", { text: h })))),
+          el("thead", null, el("tr", null, ["Player", "Status", "Our call", "Why", "Impact if they play or sit"].map((h) => el("th", { text: h })))),
           el("tbody", null, lst.map((r) => el("tr", null,
             el("td", null, el("div", { class: "primary", text: r.name }), el("div", { class: "secondary", text: r.position || "" })),
             el("td", null, statusBadge({ label: r.label, p_play: r.p_play })),
             el("td", null, el("div", { class: "call " + statusClass(r.label, r.p_play) }, el("b", { text: pct(r.p_play) }), ` ${r.call}`),
               el("div", { class: "bar" }, el("i", { style: `width:${Math.round(100 * r.p_play)}%` }))),
             el("td", { class: "secondary", text: r.reasons.join(" · ") }),
-            el("td", { class: "secondary", text: r.affects.length ? r.affects.map(([n, u]) => `${n} ${u >= 0 ? "+" : ""}${Math.round(100 * u)}%`).join(", ") : "–" })))))
+            el("td", null,
+              r.impact ? el("div", null, el("span", { class: "impact " + r.impact.level, text: { major: "Big impact", moderate: "Some impact", minimal: "Little impact" }[r.impact.level] }),
+                el("div", { class: "secondary", text: r.impact.text.replace(/^(Big|Some|Little) impact( either way| on the rotation)?: /, "") })) : null,
+              r.affects.length ? el("div", { class: "secondary", style: "margin-top:4px" }, el("b", { text: "Boosts: " }), r.affects.map(([n, u]) => `${n} ${u >= 0 ? "+" : ""}${Math.round(100 * u)}%`).join(", ")) : null)))))
         : el("p", { class: "secondary", text: "Nobody on the injury report." }));
     });
     return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })), el("div", { class: "inj-grid" }, teams));
   });
   $("view-injuries").replaceChildren(
-    el("p", { class: "secondary", text: "Everyone on tonight's injury reports. Status = the official designation (ESPN) or RotoWire's tag. Our call starts from RotoWire's play % (or the ESPN status) and adjusts it with the player's history: recent missed games, how often the player has been available, and back-to-back rest habits (model fitted and tested on two seasons of box scores). Boosts = teammates whose projections rise because of the player's likely absence. Refresh near tip-off: statuses change." }),
+    el("p", { class: "secondary", text: "Everyone on tonight's injury reports. Status = the official designation (ESPN) or RotoWire's tag. Our call starts from RotoWire's play % (or the ESPN status) and adjusts it with the player's history: recent missed games, how often the player has been available, and back-to-back rest habits (model fitted and tested on two seasons of box scores). Impact = how much it matters whether they play, from their role this season (minutes, share of team points); Boosts = teammates whose prop projections rise because of the likely absence. Refresh near tip-off: statuses change." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No games match these filters." })]));
   $("summary").replaceChildren();
 }

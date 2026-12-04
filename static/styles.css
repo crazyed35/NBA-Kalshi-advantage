@@ -224,3 +224,5 @@ tr.clickable:hover td { background: var(--surface-2); }
 label.inline { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 label.inline select { max-width: 100%; }
 .chance { font-weight: 600; }
+.impact { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; margin-bottom: 2px; border: 1px solid currentColor; }
+.impact.major { color: var(--bad); } .impact.moderate { color: var(--text-primary); } .impact.minimal { color: var(--text-secondary); }

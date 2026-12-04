@@ -88,7 +88,11 @@ DTD/GTD, P = probable) with our call on whether he plays. The **Injuries** tab l
   by the player's history from box scores: how many games in a row he's missed, how often he's played in his
   last 20 team games, and how often he sits on back-to-backs. A durable player trends up; one who's been in
   and out trends down. Fit: `python -m app.availability --fit` (test Brier 0.068 vs 0.086 for a flat rate).
-- **Boosts:** teammates whose projections rise when he sits.
+- **Impact if they play or sit:** always filled in. Big / Some / Little impact from the player's role this
+  season (minutes, points, share of team points when they play), e.g. "Little impact either way: 14 min, 4.7 pts
+  (4% of team points); teammates' minutes and usage barely change". Notes when the team has already gone 3+
+  games without them (recent numbers already reflect the absence).
+- **Boosts:** teammates whose prop projections rise when the player sits.
 
 Props are graded down when the player is uncertain (grade C below 60% to play). If an edge only exists because
 an uncertain teammate sits (or plays), the prop says "⚠ needs teammate out/in" and shows the EV both ways. Use
