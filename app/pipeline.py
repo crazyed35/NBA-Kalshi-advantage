@@ -443,7 +443,7 @@ async def build_board() -> dict:
         "ladders": {f"{pid}|{stat}|{date}": sorted(l, key=lambda r: r["threshold"]) for (pid, stat, date), l in ladders.items()},
         "arbs": sorted(arbs, key=lambda a: -a["locked_profit"]),
         "line_gaps": line_gaps,
-        "picks": _picks(opportunities, game_opps, games_out),
+        **dict(zip(("picks", "picks_by_stat"), _picks(opportunities, game_opps, games_out))),
         "matchups": _matchups(games_out, style_rep, hist_cur, pos5),
         "monotonic_violations": mono,
         "players": players_out,
@@ -592,6 +592,7 @@ def _pick_reasons(o: dict) -> tuple[float, list[str], dict]:
 
 
 SOLID_MIN_P = 0.40          # "solid" picks win at least this often
+SOLID_PER_GAME = 5
 HOME_RUN_MIN_P = 0.05
 
 
@@ -600,7 +601,8 @@ def _pick_entry(o: dict, sc: float, why: list) -> dict:
     return {"ticker": o["ticker"], "player": o["player"], "team": o["team"], "stat_label": o["stat_label"],
             "threshold": o["threshold"], "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"],
             "fair_prob": o["fair_prob"], "win_prob": round(win_p, 3), "payout": round(1 / o["price"], 1) if o["price"] else None,
-            "score": round(sc, 2), "reasons": why, "kalshi_url": o.get("kalshi_url")}
+            "score": round(sc, 2), "reasons": why, "kalshi_url": o.get("kalshi_url"),
+            "stat": o.get("stat"), "game": o.get("game"), "game_time": o.get("game_time")}
 
 
 def _picks(opps: list, game_opps: list, games_out: list) -> dict:
@@ -609,7 +611,7 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
     home_runs  - long shots (5-40% to hit) that are still positive EV: lower odds, bigger payout
     best_ev    - the highest-EV props and game lines regardless of signals
     All picks need grade A/B, the player expected to play, and an edge that doesn't hinge on a teammate."""
-    out = {}
+    out, all_solid, all_longs = {}, [], []
     for g in games_out:
         if g["live"]:
             continue
@@ -648,8 +650,43 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
                    "ev": o["ev"], "grade": o.get("grade", "C"), "kalshi_url": o.get("kalshi_url")}
                   for o in game_opps if o.get("game") == lab and not o.get("live") and o["ev"] > 0]
         lines.sort(key=lambda x: -x["ev"])
-        out[lab] = {"favorites": top(solid), "home_runs": top(longs), "best_ev": lines[:5]}
+        out[lab] = {"favorites": top(solid, SOLID_PER_GAME), "home_runs": top(longs, SOLID_PER_GAME), "best_ev": lines[:5]}
+        all_solid.extend(solid)
+        all_longs.extend(longs)
+    return out, {"solid": _by_stat(all_solid), "hr": _by_stat(all_longs)}
+
+
+BY_STAT = ("pts", "reb", "ast", "pra", "fg3m")
+
+
+def _by_stat(solid: list) -> dict:
+    """Night by night, the best 1-2 solid picks per stat across all games (one per player)."""
+    days = defaultdict(lambda: defaultdict(list))
+    for c in solid:
+        o = c[3]
+        if o.get("stat") in BY_STAT:
+            days[_us_day(o.get("game_time") or "")][o["stat"]].append(c)
+    out = {}
+    for day, by in days.items():
+        out[day] = {}
+        for st in BY_STAT:
+            res, seen = [], set()
+            for sc, sup, why, o in sorted(by.get(st, []), key=lambda x: -x[0]):
+                if o["player_id"] in seen:
+                    continue
+                seen.add(o["player_id"])
+                res.append(_pick_entry(o, sc, why))
+                if len(res) == 2:
+                    break
+            out[day][st] = res
     return out
+
+
+def _us_day(iso: str) -> str:
+    try:
+        return (dt.datetime.fromisoformat(iso.replace("Z", "+00:00")) - dt.timedelta(hours=6)).date().isoformat()
+    except (ValueError, AttributeError):
+        return ""
 
 
 def _matchups(games_out: list, style_rep: dict, hist_cur: list, pos5: dict) -> dict:

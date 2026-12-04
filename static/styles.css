@@ -228,3 +228,7 @@ label.inline select { max-width: 100%; }
 .impact.major { color: var(--bad); } .impact.moderate { color: var(--text-primary); } .impact.minimal { color: var(--text-secondary); }
 .summary-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 6px 0; }
 .pick-record details summary { cursor: pointer; margin: 4px 0; color: var(--accent); }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 2px 28px; }
+@media (max-width: 640px) { .stat-grid { grid-template-columns: 1fr; } }
+.stat-block h4 { margin-top: 10px; }
+.stat-block .sub { font-size: 12px; font-weight: 600; margin: 6px 0 2px; }

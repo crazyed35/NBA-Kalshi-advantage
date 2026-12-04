@@ -556,14 +556,10 @@ function findOpp(ticker, side) {
 }
 const betText = (side, k, stat) => side === "YES" ? `OVER: ${k}+ ${stat}` : `UNDER: fewer than ${k} ${stat}`;
 
-function renderPicks() {
-  const f = filters();
-  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
-  const cards = games.map((g) => {
-    const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
-    const pickList = (lst, empty, hr) => lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
+function pickList(lst, empty, hr, showGame) {
+  return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
-        el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team} · ` }),
+        el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` (${p.game})` : ""} · ` }),
         el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
         el("span", { class: "secondary", text: ` · buy ${p.side} at ${price(p.price)} · ` }),
         el("span", { class: "chance", text: `${pct(p.win_prob)} to hit` + (hr && p.payout ? ` · pays ${p.payout}x` : "") }), " · ",
@@ -571,8 +567,20 @@ function renderPicks() {
         el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
       p.reasons.length ? el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))) : null)))
       : el("p", { class: "secondary", text: empty });
-    const favs = pickList(pk.favorites, "No solid pick: nothing at 40%+ to hit has a real edge with several signals behind it.", false);
-    const hrs = pickList(pk.home_runs || [], "No home runs: no long shot here is priced below its fair odds right now.", true);
+}
+
+const usDay = (iso) => { const t = Date.parse(iso); return isNaN(t) ? "" : new Date(t - 6 * 3600e3).toISOString().slice(0, 10); };
+
+function renderPicks() {
+  const f = filters();
+  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const cards = games.map((g) => {
+    const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
+    const posted = S.board.opportunities.some((o) => o.game === g.label);
+    if (!posted && !pk.best_ev.length) return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
+      el("p", { class: "secondary", text: "Kalshi hasn't posted player props for this game yet (or DraftKings has no lines). Check back closer to the game." }));
+    const favs = pickList(pk.favorites, "Nothing super favorable in this game tonight, in our opinion: no 40%+ bet has a real edge backed by DraftKings, the projection and a steady role.", false);
+    const hrs = pickList(pk.home_runs || [], "No home runs in this game tonight, in our opinion: no long shot is priced below its fair odds.", true);
     const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
       el("thead", null, el("tr", null, ["Line", "Bet", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
       el("tbody", null, pk.best_ev.map((l) => el("tr", { class: "clickable", onclick: () => { const o = findOpp(l.ticker, l.side); if (o) (l.kind === "prop" ? openProp : openGame)(o); } },
@@ -580,13 +588,28 @@ function renderPicks() {
         el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l)), el("td", null, gradeCell(l)))))))
       : el("p", { class: "secondary", text: "No positive-EV lines right now." });
     return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
-      el("h4", { text: "Solid picks · 40%+ to hit" }), favs,
-      el("h4", { text: "Home runs · long shots worth a small bet" }), hrs,
+      el("h4", { text: "Solid picks · 40%+ to hit (up to 5)" }), favs,
+      el("h4", { text: "Home runs · long shots worth a small bet (up to 5)" }), hrs,
       el("h4", { text: "Best EV lines" }), best);
   });
+  const BY_STAT = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["pra", "Pts+Reb+Ast"], ["fg3m", "Threes"]];
+  const now = Date.now();
+  const PBS = S.board.picks_by_stat || {};
+  const sDays = [...new Set([...Object.keys(PBS.solid || {}), ...Object.keys(PBS.hr || {})])].sort();
+  const upcoming = (lst) => (lst || []).filter((p) => Date.parse(p.game_time) > now - 600e3);
+  const statCards = f.game ? [] : sDays.filter((day) => games.some((g) => usDay(g.time) === day)).map((day) =>
+    el("section", { class: "inj-card" },
+      el("h3", null, "Best by stat", el("span", { class: "secondary", text: ` · ${dayLabel(day)} · one or two per stat across every game` })),
+      el("div", { class: "stat-grid" }, BY_STAT.map(([k, label]) => el("div", { class: "stat-block" },
+        el("h4", { text: label }),
+        el("div", { class: "sub", text: "Solid (40%+ to hit)" }),
+        pickList(upcoming(((PBS.solid || {})[day] || {})[k]), `Nothing super favorable for ${label.toLowerCase()} tonight, in our opinion.`, false, true),
+        el("div", { class: "sub", text: "Home run (long shot)" }),
+        pickList(upcoming(((PBS.hr || {})[day] || {})[k]), `No ${label.toLowerCase()} long shot priced well enough tonight, in our opinion.`, true, true))))));
   $("view-picks").replaceChildren(
     typeof PickLog !== "undefined" ? PickLog.section() : null,
-    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Home runs = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and three per section. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    ...statCards,
+    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability) with a positive EV after fees, and that pass three forward-looking checks: DraftKings prices it above Kalshi, tonight's projection clears the line with room to spare (at least a quarter of a standard deviation), and the player's minutes are holding up. A hit streak alone never qualifies a pick; when a streak runs well above what tonight's data supports, it's flagged as likely to cool off. Home runs = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and five per section per game, plus one or two per stat (Points, Rebounds, Assists, PRA, Threes) across the night. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();
 }

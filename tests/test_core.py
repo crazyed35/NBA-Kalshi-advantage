@@ -142,11 +142,12 @@ def test_picks_need_support_and_one_per_player():
     from app.pipeline import _picks
     base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "price": 0.5, "threshold": 10, "stat_label": "Points",
             "team": "A", "opp": "B", "proj_mean": 14.0, "hit_l10": 0.8, "hit_season": 0.7, "fair_prob": 0.6, "ticker": "T",
-            "dispersion": 1.2, "proj_minutes": 30.0, "recent_min": [30.0] * 10}
+            "dispersion": 1.2, "proj_minutes": 30.0, "recent_min": [30.0] * 10,
+            "stat": "pts", "game_time": "2026-12-05T00:30Z"}
     good = {**base, "player": "P1", "player_id": "1", "ev": 0.06, "book_prob": 0.6, "model_prob": 0.62}
     dup = {**good, "threshold": 15, "ticker": "T2", "ev": 0.05}
     weak = {**base, "player": "P2", "player_id": "2", "ev": 0.08, "book_prob": None, "model_prob": 0.45, "hit_l10": 0.3, "hit_season": 0.4}
-    out = _picks([good, dup, weak], [], [{"label": "A @ B", "live": False}])["A @ B"]
+    out = _picks([good, dup, weak], [], [{"label": "A @ B", "live": False}])[0]["A @ B"]
     assert [f["player"] for f in out["favorites"]] == ["P1"]
     assert out["best_ev"][0]["ev"] == 0.08
 
@@ -155,11 +156,12 @@ def test_picks_split_solid_and_home_runs():
     from app.pipeline import _picks
     base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "threshold": 10, "stat_label": "Points",
             "team": "A", "opp": "B", "proj_mean": 14.0, "hit_l10": 0.8, "hit_season": 0.7, "ticker": "T",
-            "dispersion": 1.2, "proj_minutes": 30.0, "recent_min": [30.0] * 10}
+            "dispersion": 1.2, "proj_minutes": 30.0, "recent_min": [30.0] * 10,
+            "stat": "pts", "game_time": "2026-12-05T00:30Z"}
     solid = {**base, "player": "P1", "player_id": "1", "price": 0.55, "fair_prob": 0.62, "ev": 0.05, "book_prob": 0.62, "model_prob": 0.64}
     longshot = {**base, "player": "P2", "player_id": "2", "price": 0.12, "fair_prob": 0.15, "ev": 0.02, "book_prob": 0.15,
                 "model_prob": 0.16, "hit_l10": 0.1, "hit_season": 0.12, "threshold": 30}
-    out = _picks([solid, longshot], [], [{"label": "A @ B", "live": False}])["A @ B"]
+    out = _picks([solid, longshot], [], [{"label": "A @ B", "live": False}])[0]["A @ B"]
     assert [p["player"] for p in out["favorites"]] == ["P1"]
     assert [p["player"] for p in out["home_runs"]] == ["P2"]
     assert out["home_runs"][0]["win_prob"] == 0.15 and out["home_runs"][0]["payout"] == 8.3
@@ -172,10 +174,10 @@ def test_streak_alone_is_not_a_solid_pick():
             "book_prob": 0.66, "model_prob": 0.66, "fair_prob": 0.66, "hit_l10": 1.0, "hit_season": 0.7}
     # minutes about to drop: streak, DK and model all say yes, but the role check fails
     shrinking = {**base, "proj_mean": 12.0, "proj_minutes": 22.0, "recent_min": [32.0] * 10}
-    assert _picks([shrinking], [], [{"label": "A @ B", "live": False}])["A @ B"]["favorites"] == []
+    assert _picks([shrinking], [], [{"label": "A @ B", "live": False}])[0]["A @ B"]["favorites"] == []
     # projection barely clears the line: no cushion
     thin = {**base, "proj_mean": 9.7, "proj_minutes": 30.0, "recent_min": [30.0] * 10}
-    assert _picks([thin], [], [{"label": "A @ B", "live": False}])["A @ B"]["favorites"] == []
+    assert _picks([thin], [], [{"label": "A @ B", "live": False}])[0]["A @ B"]["favorites"] == []
     _, why, _ = _pick_reasons({**base, "proj_mean": 12.0, "proj_minutes": 30.0, "recent_min": [30.0] * 10})
     assert any("hot streak" in w for w in why)
 
@@ -192,3 +194,17 @@ def test_injury_impact_always_has_text():
     assert low["level"] == "minimal" and "barely change" in low["text"]
     assert _impact({"id": "star", "name": "Star"}, "SA", games, [])["level"] == "major"
     assert "hasn't played" in _impact({"id": "new", "name": "New"}, "SA", games, [])["text"]
+
+
+def test_picks_by_stat_one_or_two_per_stat():
+    from app.pipeline import _picks
+    base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "threshold": 10, "stat_label": "Points",
+            "team": "A", "opp": "B", "proj_mean": 16.0, "hit_l10": 0.8, "hit_season": 0.7, "dispersion": 1.2,
+            "proj_minutes": 30.0, "recent_min": [30.0] * 10, "price": 0.6, "fair_prob": 0.7, "book_prob": 0.7,
+            "model_prob": 0.72, "stat": "pts", "game_time": "2026-12-05T00:30Z"}
+    opps = [{**base, "player": f"P{i}", "player_id": str(i), "ticker": f"T{i}", "ev": 0.03 + i / 100} for i in range(4)]
+    _, by = _picks(opps, [], [{"label": "A @ B", "live": False}])
+    day = by["solid"]["2026-12-04"]
+    assert by["hr"] == {}
+    assert [p["player"] for p in day["pts"]] == ["P3", "P2"]
+    assert day["reb"] == []
