@@ -271,3 +271,18 @@ label.inline select { max-width: 100%; }
   .best-ev th:nth-child(6), .best-ev td:nth-child(6) { display: none; }
 }
 @media (max-width: 640px) { .best-ev .shot { white-space: normal; } }
+.record-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.record-head h3 { margin: 0; }
+.record-head label.inline { margin: 0; }
+.shot-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 8px 0 4px; }
+.shot-legend .shot { font-size: 11px; }
+.pick-record .summary-tiles { margin: 6px 0 2px; }
+.pick-record .tile { padding: 8px 12px; }
+.pick-record .tile .v { font-size: 19px; }
+p.small { font-size: 12px; margin: 4px 0; }
+@media (max-width: 640px) {
+  .shot-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 4px; }
+  .shot-legend > .secondary { grid-column: 1 / -1; }
+  .shot-legend .shot { font-size: 10px; padding: 1px 5px; white-space: normal; }
+  .pick-record .summary-tiles { grid-template-columns: 1fr 1fr; }
+}

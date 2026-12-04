@@ -86,11 +86,13 @@ const PickLog = (function () {
       const recent = log.filter((r) => r.status === "won" || r.status === "lost").slice(0, 12);
       const range = el("select", { onchange: (e) => { days = +e.target.value; try { sessionStorage.setItem("picklog.days", days); } catch {} draw(); } },
         [[0, "All time"], [7, "Last 7 days"], [30, "Last 30 days"]].map(([v, t]) => el("option", { value: v, selected: v === days ? "" : null, text: t })));
-      box.replaceChildren(
-        el("h3", null, "Our pick record ", el("span", { class: "secondary", text: "(this browser)" })),
-        el("label", { class: "inline" }, "Show ", range),
+      box.replaceChildren(...[
+        el("div", { class: "record-head" },
+          el("h3", null, "Our pick record ", el("span", { class: "secondary", text: "(this browser)" })),
+          el("label", { class: "inline" }, "Show ", range)),
+        legend(),
         el("div", { class: "summary-tiles" }, tile("Solid picks", stats("solid", days)), tile("Deep shots", stats("hr", days))),
-        el("p", { class: "secondary", text: "Logged here the first time each pick appears, at the price shown then, and graded from Kalshi's final result. \"We expected\" is our average win probability for those picks: hitting near it means the probabilities are honest. Deep shots are supposed to miss most of the time; judge them on profit, not hit rate. Small samples swing a lot, so give it a few hundred picks. Only picks shown while this site was open in this browser are counted." }),
+        el("p", { class: "secondary small", text: "Each pick is logged the first time it appears, at that price, and graded from Kalshi's result. Hitting near \"we expected\" means our odds are honest. Judge deep shots on profit, not hit rate; give it a few hundred picks." }),
         recent.length ? el("details", null, el("summary", { text: "Recent results" }),
           el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
             el("thead", null, el("tr", null, ["Game", "Pick", "Type", "Price", "Our %", "Result"].map((h) => el("th", { text: h })))),
@@ -100,10 +102,22 @@ const PickLog = (function () {
               el("td", { class: r.status === "won" ? "pos" : "neg", text: r.status === "won" ? "Hit" : "Missed" }))))))) : null,
         el("div", { class: "links", style: "margin-top:6px" },
           el("button", { class: "btn small", type: "button", onclick: exportCSV }, "Export CSV"),
-          el("button", { class: "btn small ghost", type: "button", onclick: () => { if (confirm("Clear the whole pick record in this browser?")) { log = []; save(); draw(); } } }, "Reset")));
+          el("button", { class: "btn small ghost", type: "button", onclick: () => { if (confirm("Clear the whole pick record in this browser?")) { log = []; save(); draw(); } } }, "Reset"))].filter(Boolean));
     };
     draw();
     return box;
+  }
+
+  // shot-rating legend (SHOTS comes from app.js): each badge with the chance-to-hit range it stands for
+  function legend() {
+    if (typeof SHOTS === "undefined") return null;
+    return el("div", { class: "shot-legend", "aria-label": "Shot rating legend" },
+      el("span", { class: "secondary", text: "Shot ratings:" }),
+      SHOTS.map(([min, label, cls], i) => {
+        const hi = i ? SHOTS[i - 1][0] : null;
+        const range = hi == null ? `${Math.round(100 * min)}%+` : min === 0 ? `under ${Math.round(100 * hi)}%` : `${Math.round(100 * min)}–${Math.round(100 * hi)}%`;
+        return el("span", { class: "shot " + cls }, `🏀 ${label} · ${range}`);
+      }));
   }
 
   function exportCSV() {
