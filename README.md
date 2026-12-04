@@ -39,6 +39,24 @@ keep them safe or move devices, and **Export CSV** for a spreadsheet.
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
 colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser.
 
+## Injuries
+
+Every prop shows the player's designation when he's on a report (OUT, D = doubtful, Q = questionable,
+DTD/GTD, P = probable) with our call on whether he plays. The **Injuries** tab lists each game's report with:
+
+- **Our call:** starts from RotoWire's play % (or ESPN's status when RotoWire hasn't listed him) and shifts it
+  by the player's history from box scores: how many games in a row he's missed, how often he's played in his
+  last 20 team games, and how often he sits on back-to-backs. A durable player trends up; one who's been in
+  and out trends down. Fit: `python -m app.availability --fit` (test Brier 0.068 vs 0.086 for a flat rate).
+- **Boosts:** teammates whose projections rise when he sits.
+
+Props are graded down when the player is uncertain (grade C below 60% to play). If an edge only exists because
+an uncertain teammate sits (or plays), the prop says "⚠ needs teammate out/in" and shows the EV both ways. Use
+the props tab's **Injuries** filter to hide either kind.
+
+ESPN doesn't keep old *pregame* injury reports, so the history model learns from who actually appeared, not
+from how past "questionable" tags turned out.
+
 ## Phone alerts
 
 The server can push a notification to your phone when a pregame Kalshi market reaches 4¢+ EV per contract:
@@ -130,7 +148,7 @@ Environment variables (see `app/config.py`, `app/games.py`):
 ## Caveats
 
 - **Pregame only.** Started games are hidden by default.
-- **Injury data lags.** Availability comes from ESPN's injury statuses, which can trail breaking news. Refresh
+- **Injury data lags.** Availability comes from RotoWire and ESPN's injury statuses, which can trail breaking news. Refresh
   close to tip-off.
 - **Injury backtests use hindsight.** They use who actually played, a stand-in for the final injury report.
 - **Big disagreements get downgraded.** Props where the model disagrees with Kalshi by more than 15 points drop

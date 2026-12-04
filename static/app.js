@@ -84,7 +84,7 @@ function fillGameFilter() {
 
 function filters() {
   return { day: $("f-day").value, game: $("f-game").value, stat: $("f-stat").value, kind: $("f-kind").value, ev: parseFloat($("f-ev").value),
-           grade: $("f-grade").value, side: $("f-side").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
+           grade: $("f-grade").value, side: $("f-side").value, inj: $("f-inj").value, live: $("f-live").checked, q: $("f-q").value.trim().toLowerCase() };
 }
 
 function sortRows(rows, sort) {
@@ -128,11 +128,24 @@ function spark(values, k) {
     vals.map((v) => el("i", { class: v >= k ? "hit" : "", style: `height:${Math.max(2, 22 * v / max)}px` })));
 }
 
+/* ---------- injury status ---------- */
+const STATUS_ABBR = { OUT: "OUT", SUSPENDED: "SUSP", DOUBTFUL: "D", QUESTIONABLE: "Q", "DAY-TO-DAY": "DTD", GTD: "GTD", PROBABLE: "P" };
+const statusClass = (label, p) => label === "OUT" || label === "SUSPENDED" || p === 0 ? "out" : label === "DOUBTFUL" || p < 0.35 ? "doubt" : p < 0.9 ? "ques" : "prob";
+function statusBadge(st, long) {
+  if (!st) return null;
+  const abbr = STATUS_ABBR[st.label] || st.label;
+  return el("span", { class: "inj " + statusClass(st.label, st.p_play), title: `${st.label}: our call ${pct(st.p_play)} to play (${st.call})${st.reasons ? "\n" + st.reasons.join(" · ") : ""}` },
+    long ? `${st.label} · ${pct(st.p_play)} to play` : abbr);
+}
+const injOwn = (o) => o.status && o.status.p_play < 0.95;
+const injDep = (o) => o.depends && o.depends.needs;
+const injOk = (o, mode) => !mode || !((mode === "hide-own" || mode === "hide-both") && injOwn(o)) && !((mode === "hide-dep" || mode === "hide-both") && injDep(o));
+
 /* ---------- views ---------- */
 function propRows() {
   const f = filters();
   return S.board.opportunities.filter((o) =>
-    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev && (!f.side || o.side === f.side) &&
+    (f.live || !o.live) && (!f.day || dayKey(o.game_time) === f.day) && (!f.game || o.game === f.game) && (!f.stat || o.stat === f.stat) && o.ev >= f.ev && (!f.side || o.side === f.side) && injOk(o, f.inj) &&
     f.grade.includes(o.grade) && (!f.q || (o.player + " " + o.team + " " + o.opp).toLowerCase().includes(f.q)));
 }
 
@@ -140,7 +153,8 @@ function renderProps() {
   const rows = sortRows(propRows(), S.sort.props).map((o) => ({ ...o, side_prob: o.side === "YES" ? o.fair_prob : 1 - o.fair_prob,
     dk_side: o.book_prob == null ? null : (o.side === "YES" ? o.book_prob : 1 - o.book_prob), kelly_q: o.kelly / 4 }));
   const cols = [
-    { label: "Player", key: "player", render: (r) => el("div", null, el("div", { class: "primary", text: r.player }),
+    { label: "Player", key: "player", render: (r) => el("div", null, el("div", { class: "primary" }, r.player, " ", statusBadge(r.status),
+          injDep(r) ? el("span", { class: "inj dep", title: r.notes.find((n) => n.startsWith("edge needs")) || "", text: r.depends.needs === "sit" ? "⚠ needs teammate out" : "⚠ needs teammate in" }) : null),
         el("div", { class: "secondary" }, `${r.team} ${r.home ? "vs" : "@"} ${r.opp} · ${timeShort(r.game_time)}`, r.live ? el("span", { class: "live-tag", text: r.game_status || "LIVE" }) : null)) },
     { label: "Market", key: "threshold", render: (r) => el("span", { class: "primary", text: `${STAT_SHORT[r.stat]} ${r.threshold}+` }) },
     { label: "Bet", key: "side", render: sideCell },
@@ -282,20 +296,25 @@ function renderAbout() {
 function render() {
   if (!S.board) return;
   const t = S.tab;
-  for (const v of ["props", "games", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
+  for (const v of ["props", "games", "injuries", "gaps", "arbs", "bets", "about"]) $("view-" + v).hidden = v !== t;
   $("filters").hidden = t === "about" || t === "bets";
   $("f-stat-wrap").hidden = t !== "props" && t !== "gaps";
   $("f-side-wrap").hidden = t !== "props" && t !== "gaps";
-  $("f-ev-wrap").hidden = t === "gaps";
+  $("f-ev-wrap").hidden = t === "gaps" || t === "injuries";
+  $("f-inj-wrap").hidden = t !== "props";
+  for (const id of ["f-stat-wrap", "f-side-wrap"]) if (t === "injuries") $(id).hidden = true;
+  $("f-grade").parentElement.hidden = t === "injuries" || t === "gaps";
   $("f-kind-wrap").hidden = t !== "games";
   $("count-props").textContent = S.board.opportunities.filter((o) => !o.live).length;
   $("count-games").textContent = (S.board.game_opportunities || []).filter((o) => !o.live).length;
   $("count-gaps").textContent = (S.board.line_gaps || []).filter((r) => !r.live && Math.abs(r.gap) >= 0.5).length || "";
+  $("count-inj").textContent = (S.board.games || []).filter((g) => !g.live).reduce((n, g) => n + Object.values(g.injuries || {}).flat().filter((r) => r.p_play > 0.05 && r.p_play < 0.95).length, 0) || "";
   if (typeof Bets !== "undefined") $("count-bets").textContent = Bets.count() || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
   else if (t === "gaps") renderGaps();
+  else if (t === "injuries") renderInjuries();
   else if (t === "arbs") renderArbs();
   else if (t === "bets") Bets.renderTab($("view-bets"), $("summary"));
   else renderAbout();
@@ -416,6 +435,7 @@ function openProp(o) {
     ]),
     o.notes.length ? el("div", { class: "chips", style: "margin-top:12px" }, o.notes.map((n) => el("span", { class: "chip", text: n }))) : null,
     Bets.trackButton(o, "prop"),
+    injurySection(o),
     el("h3", { text: "Ladder: DraftKings and model vs Kalshi" }), ladderChart(ladder, o.threshold),
     el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { class: "small-table" },
       el("thead", null, el("tr", null, ["Line", "DK", "Model", "Bid", "Ask", "Fair − ask"].map((h) => el("th", { text: h })))),
@@ -448,6 +468,53 @@ function openProp(o) {
       el("a", { href: "https://reko.bet/nba/dvp", target: "_blank", rel: "noopener", text: "Reko (last 15)" }),
       el("a", { href: "https://bucketsbase.com/", target: "_blank", rel: "noopener", text: "BucketsBase" })),
   );
+}
+
+function injurySection(o) {
+  const game = (S.board.games || []).find((g) => g.label === o.game);
+  const team = game ? (game.injuries || {})[o.team] || [] : [];
+  const opp = game ? (game.injuries || {})[o.opp] || [] : [];
+  if (!o.status && !team.length && !opp.length) return null;
+  const rows = (lst) => lst.map((r) => el("tr", null, el("td", { text: r.name }), el("td", null, statusBadge({ label: r.label, p_play: r.p_play })),
+    el("td", { class: "num", text: pct(r.p_play) }), el("td", { class: "secondary", text: r.reasons.slice(1).join(" · ") || r.reasons[0] })));
+  const dep = o.depends;
+  return el("div", null,
+    el("h3", { text: "Injury report" }),
+    o.status ? el("p", null, statusBadge(o.status, true), ` ${o.player}: ${o.status.call}. ${o.status.reasons.join(" · ")}.`) : null,
+    dep ? el("p", { class: dep.needs ? "warn-box" : "secondary" },
+      dep.needs ? `This edge needs ${dep.who.map((w) => `${w.name} (${w.status})`).join(", ")} to ${dep.needs}. ` : `Uncertain teammates: ${dep.who.map((w) => `${w.name} (${w.status}, ${pct(w.p_play)} to play)`).join(", ")}. `,
+      `EV if they play: ${cents(dep.ev_if_play)} · if they sit: ${cents(dep.ev_if_sit)}.`) : null,
+    team.length || opp.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
+      el("thead", null, el("tr", null, ["Player", "Status", "Plays?", "Why"].map((h) => el("th", { text: h })))),
+      el("tbody", null, team.length ? el("tr", null, el("td", { colspan: 4, class: "secondary", text: o.team })) : null, rows(team),
+        opp.length ? el("tr", null, el("td", { colspan: 4, class: "secondary", text: o.opp })) : null, rows(opp)))) : null);
+}
+
+function renderInjuries() {
+  const f = filters();
+  const games = (S.board.games || []).filter((g) => (f.live || !g.live) && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const q = f.q;
+  const cards = games.map((g) => {
+    const teams = [g.away, g.home].map((t) => {
+      const lst = ((g.injuries || {})[t] || []).filter((r) => !q || (r.name + " " + t).toLowerCase().includes(q));
+      return el("div", { class: "inj-team" }, el("h4", { text: t }),
+        lst.length ? el("table", { class: "small-table" },
+          el("thead", null, el("tr", null, ["Player", "Status", "Our call", "Why", "Boosts"].map((h) => el("th", { text: h })))),
+          el("tbody", null, lst.map((r) => el("tr", null,
+            el("td", null, el("div", { class: "primary", text: r.name }), el("div", { class: "secondary", text: r.position || "" })),
+            el("td", null, statusBadge({ label: r.label, p_play: r.p_play })),
+            el("td", null, el("div", { class: "call " + statusClass(r.label, r.p_play) }, el("b", { text: pct(r.p_play) }), ` ${r.call}`),
+              el("div", { class: "bar" }, el("i", { style: `width:${Math.round(100 * r.p_play)}%` }))),
+            el("td", { class: "secondary", text: r.reasons.join(" · ") }),
+            el("td", { class: "secondary", text: r.affects.length ? r.affects.map(([n, u]) => `${n} ${u >= 0 ? "+" : ""}${Math.round(100 * u)}%`).join(", ") : "–" })))))
+        : el("p", { class: "secondary", text: "Nobody on the injury report." }));
+    });
+    return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })), el("div", { class: "inj-grid" }, teams));
+  });
+  $("view-injuries").replaceChildren(
+    el("p", { class: "secondary", text: "Everyone on tonight's injury reports. Status = the official designation (ESPN) or RotoWire's tag. Our call starts from RotoWire's play % (or the ESPN status) and adjusts it with the player's history: recent missed games, how often the player has been available, and back-to-back rest habits (model fitted and tested on two seasons of box scores). Boosts = teammates whose projections rise because of the player's likely absence. Refresh near tip-off: statuses change." }),
+    ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No games match these filters." })]));
+  $("summary").replaceChildren();
 }
 
 function openGame(o) {
@@ -495,7 +562,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
   render();
 }));
 $("f-day").addEventListener("change", () => { fillGameFilter(); render(); });
-["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-side", "f-live"].forEach((id) => $(id).addEventListener("change", render));
+["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-side", "f-inj", "f-live"].forEach((id) => $(id).addEventListener("change", render));
 $("f-q").addEventListener("input", render);
 /* ---------- alert sign-up ---------- */
 function loadQR() {

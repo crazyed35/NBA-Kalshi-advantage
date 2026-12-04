@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime as dt
 import json
 import math
@@ -52,7 +53,6 @@ def _confidence(proj, injury: Optional[str], spread_ok: bool, market) -> tuple[s
         notes.append("volatile minutes")
     if injury:
         score -= INJURY_RISK.get(injury, 1)
-        notes.append(f"injury: {injury}")
     if not spread_ok:
         notes.append("no Vegas line yet")
     if (market.yes_ask or 1) - (market.yes_bid or 0) > 0.15:
@@ -128,6 +128,21 @@ def _line_gaps(ladders, meta, opportunities) -> list[dict]:
     return out
 
 
+STATUS_SHORT = {"Out": "OUT", "Doubtful": "DOUBTFUL", "Questionable": "QUESTIONABLE", "Day-To-Day": "DAY-TO-DAY",
+                "Probable": "PROBABLE", "Suspension": "SUSPENDED", "GTD": "GTD"}
+
+
+def _status_label(r: Optional[dict]) -> str:
+    """A player's designation in plain words: ESPN's status, else RotoWire's tag/percentage."""
+    if not r:
+        return "?"
+    if r.get("status"):
+        return STATUS_SHORT.get(r["status"], r["status"].upper())
+    tag = (r.get("rotowire_status") or "").upper()
+    tag = {"QUES": "QUESTIONABLE", "PROB": "PROBABLE", "DOUBT": "DOUBTFUL"}.get(tag, tag)
+    return tag or (f"{r['rotowire_pct']}% (RotoWire)" if r.get("rotowire_pct") is not None else "LISTED")
+
+
 def _lineup_info(lp) -> Optional[dict]:
     if not lp:
         return None
@@ -169,12 +184,21 @@ async def build_board() -> dict:
             books.update(b)
     book_w = load_book_weight()
     ppg = dict(zip(team_ids.keys(), ppg_list))
-    tonight = context.availability(rosters, hist_cur, lineup_data)
+    game_dates = {}
+    for d, away, home in sorted(games_needed):
+        for t in (away, home):
+            game_dates.setdefault(t, dt.date.fromisoformat(d))
+    tonight, inj_report = context.availability(rosters, hist_cur, lineup_data, hist_prior, game_dates)
+    report_by_id = {r["id"]: r for lst in inj_report.values() for r in lst}
+    affected = defaultdict(dict)       # injured player id -> {teammate name: usage change}
     team_hist = defaultdict(list)
     for hg in hist_cur:
         team_hist[hg.home].append(hg); team_hist[hg.away].append(hg)
     shares = {t: teammates.team_shares(team_hist[t], t) for t in rosters}
     names = {p.id: p.name for hg in hist_cur for p in hg.players}
+    for lst in rosters.values():
+        for rp_ in lst:
+            names.setdefault(rp_.id, rp_.name)
     live_dvp = dvp.build_live(hist_cur, hist_prior)
     beta = teammates.load_beta()
 
@@ -290,7 +314,45 @@ async def build_board() -> dict:
             # big disagreements are more often missing information (lineups, minutes news) than free money
             notes.insert(0, "far from market price: verify lineup/minutes news")
             grade = {"A": "B", "B": "C"}.get(grade, "C")
+        # --- injury status: the player's own, and edges that hinge on an uncertain teammate
+        own = report_by_id.get(rp.id)
+        if own and own["p_play"] < 0.95:
+            notes.insert(0, f"{_status_label(own)}: our call {own['p_play']:.0%} to play ({own['call']})")
+            if own["p_play"] < 0.6:
+                grade = "C"
+            else:
+                grade = {"A": "B", "B": "C"}.get(grade, grade)
+        depends = []
+        uncertain = {pid: q for pid, q in tonight.get(rp.team, {}).items() if 0.05 < q < 0.95 and pid != rp.id}
+        if uncertain:
+            def _scenario(val):
+                av = {**tonight.get(rp.team, {}), **{pid: val for pid in uncertain}}
+                d2, _ = teammates.missing_delta(rp.id, rp.team, team_hist[rp.team], av, shares.get(rp.team))
+                c2 = copy.copy(ctx); c2.usage = teammates.component_multipliers(d2, beta)
+                pr2 = project(m.stat, cur, prior, c2)
+                if pr2 is None:
+                    return None
+                mp2 = pr2.prob_at_least(m.threshold)
+                f2 = book_w * book_p + (1 - book_w) * mp2 if book_p is not None else mp2
+                return (f2 if best.side == "YES" else 1 - f2) - best.price - best.fee
+            ev_play, ev_sit = _scenario(1.0), _scenario(0.0)
+            who = ", ".join(f"{names.get(pid, pid)} ({_status_label(report_by_id.get(pid))}, {q:.0%} to play)"
+                            for pid, q in sorted(uncertain.items(), key=lambda x: x[1]))
+            if best.ev > 0 and ev_play is not None and ev_play < 0.005 and abs(ev_play - best.ev) > 0.005:
+                notes.insert(0, f"edge needs {who} to sit: if they play, EV {ev_play * 100:+.1f}¢")
+                depends.append("sit"); grade = "C"
+            elif best.ev > 0 and ev_sit is not None and ev_sit < 0.005 and abs(ev_sit - best.ev) > 0.005:
+                notes.insert(0, f"edge needs {who} to play: if they sit, EV {ev_sit * 100:+.1f}¢")
+                depends.append("play"); grade = "C"
+            depend_info = {"who": [{"id": pid, "name": names.get(pid, pid), "p_play": q,
+                                    "status": _status_label(report_by_id.get(pid))} for pid, q in uncertain.items()],
+                           "ev_if_play": ev_play, "ev_if_sit": ev_sit, "needs": depends[0] if depends else None}
+        else:
+            depend_info = None
         usage_boost = sum(proj_rate_share(m.stat, c) * (ctx.usage.get(c, 1.0) - 1) for c in teammates.BASE_STATS)
+        if abs(usage_boost) >= 0.03:
+            for x in missing:
+                affected[x["id"]][rp.name] = round(usage_boost, 3)
         if abs(usage_boost) >= 0.03:
             who = ", ".join(names.get(x["id"], x["id"]) for x in missing[:3])
             notes.append(f"teammates out ({who}): {usage_boost:+.0%} usage" if who else f"rotation change: {usage_boost:+.0%}")
@@ -313,6 +375,9 @@ async def build_board() -> dict:
             "side": best.side, "price": best.price, "fee": best.fee, "edge": best.edge, "ev": best.ev,
             "roi": best.roi, "kelly": best.kelly, "size": best.size, "volume": m.volume,
             "grade": grade, "notes": notes, "injury": rp.injury,
+            "status": None if not own else {"label": _status_label(own), "p_play": own["p_play"], "call": own["call"],
+                                            "reasons": own["reasons"]},
+            "depends": depend_info,
             "kalshi_url": f"https://kalshi.com/markets/{m.series.lower()}",
         })
 
@@ -332,8 +397,14 @@ async def build_board() -> dict:
     for key in sorted(games_needed):
         g = espn_games.get(key)
         if g:
+            inj = {}
+            for t in (g.away, g.home):
+                inj[t] = [{**r, "label": _status_label(r),
+                           "affects": sorted(affected.get(r["id"], {}).items(), key=lambda x: -abs(x[1]))[:6]}
+                          for r in inj_report.get(t, [])]
             games_out.append({"label": f"{g.away} @ {g.home}", "time": g.date, "status": g.status_detail,
-                              "live": g.status != "STATUS_SCHEDULED", "spread_home": g.spread_home, "total": g.total})
+                              "live": g.status != "STATUS_SCHEDULED", "spread_home": g.spread_home, "total": g.total,
+                              "away": g.away, "home": g.home, "injuries": inj})
 
     opportunities.sort(key=lambda o: o["ev"], reverse=True)
     return {
