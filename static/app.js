@@ -314,7 +314,7 @@ function render() {
   $("count-inj").textContent = (S.board.games || []).filter((g) => !g.live).reduce((n, g) => n + Object.values(g.injuries || {}).flat().filter((r) => r.p_play > 0.05 && r.p_play < 0.95).length, 0) || "";
   if (typeof Bets !== "undefined") $("count-bets").textContent = Bets.count() || "";
   $("count-arbs").textContent = (S.board.arbs || []).length;
-  $("count-picks").textContent = Object.values(S.board.picks || {}).reduce((n, p) => n + p.favorites.length, 0) || "";
+  $("count-picks").textContent = Object.values(S.board.picks || {}).reduce((n, p) => n + p.favorites.length + (p.home_runs || []).length, 0) || "";
   if (t === "props") renderProps();
   else if (t === "games") renderGames();
   else if (t === "gaps") renderGaps();
@@ -556,14 +556,18 @@ function renderPicks() {
   const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
   const cards = games.map((g) => {
     const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
-    const favs = pk.favorites.length ? el("ol", { class: "picks" }, pk.favorites.map((p) => el("li", null,
+    const pickList = (lst, empty, hr) => lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
         el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team} · ` }),
         el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
-        el("span", { class: "secondary", text: ` · buy ${p.side} at ${price(p.price)} · ` }), evCell(p), " ", gradeCell(p),
+        el("span", { class: "secondary", text: ` · buy ${p.side} at ${price(p.price)} · ` }),
+        el("span", { class: "chance", text: `${pct(p.win_prob)} to hit` + (hr && p.payout ? ` · pays ${p.payout}x` : "") }), " · ",
+        evCell(p), " ", gradeCell(p),
         el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
-      el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))))))
-      : el("p", { class: "secondary", text: "No strong favorite: nothing here has a real edge with several signals behind it. Pass, or see the best EV lines." });
+      p.reasons.length ? el("ul", { class: "reasons" }, p.reasons.map((r) => el("li", { text: r }))) : null)))
+      : el("p", { class: "secondary", text: empty });
+    const favs = pickList(pk.favorites, "No solid pick: nothing at 40%+ to hit has a real edge with several signals behind it.", false);
+    const hrs = pickList(pk.home_runs || [], "No home runs: no long shot here is priced below its fair odds right now.", true);
     const best = pk.best_ev.length ? el("div", { class: "table-wrap" }, el("table", { class: "small-table" },
       el("thead", null, el("tr", null, ["Line", "Bet", "Price", "EV", "Grade"].map((h) => el("th", { text: h })))),
       el("tbody", null, pk.best_ev.map((l) => el("tr", { class: "clickable", onclick: () => { const o = findOpp(l.ticker, l.side); if (o) (l.kind === "prop" ? openProp : openGame)(o); } },
@@ -571,10 +575,12 @@ function renderPicks() {
         el("td", { class: "num", text: price(l.price) }), el("td", { class: "num" }, evCell(l)), el("td", null, gradeCell(l)))))))
       : el("p", { class: "secondary", text: "No positive-EV lines right now." });
     return el("section", { class: "inj-card" }, el("h3", null, g.label, el("span", { class: "secondary", text: ` · ${timeShort(g.time)}` })),
-      el("h4", { text: "Our favorite picks" }), favs, el("h4", { text: "Best EV lines" }), best);
+      el("h4", { text: "Solid picks · 40%+ to hit" }), favs,
+      el("h4", { text: "Home runs · long shots worth a small bet" }), hrs,
+      el("h4", { text: "Best EV lines" }), best);
   });
   $("view-picks").replaceChildren(
-    el("p", { class: "secondary", text: "Favorites = bets with a positive EV after fees (grade A or B, player expected to play, edge not dependent on a teammate's status) where several separate signals point the same way: DraftKings' price, our model, recent and season hit rates, the matchup, teammates out, and line movement. At most one per player and three per game. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
+    el("p", { class: "secondary", text: "Solid picks = bets that win at least 40% of the time (our fair probability), with a positive EV after fees and several separate signals pointing the same way: DraftKings' price, our model, recent and season hit rates, the matchup, teammates out, and line movement. Home runs = long shots (5–40% to hit) that still pay more than their fair odds: most of them lose, so size them small (the ¼ Kelly stake in Details is a good guide). Both need grade A or B, the player expected to play, and an edge that doesn't depend on a teammate's status; at most one per player and three per section. Best EV lines = the highest expected value in the game, props and game lines, whatever the signals say (check the grade). These are opinions built on estimates, not guarantees; trend signals have not been shown to add accuracy beyond DraftKings' price." }),
     ...(cards.length ? cards : [el("div", { class: "table-wrap empty", text: "No upcoming games match these filters." })]));
   $("summary").replaceChildren();
 }

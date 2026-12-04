@@ -148,3 +148,16 @@ def test_picks_need_support_and_one_per_player():
     out = _picks([good, dup, weak], [], [{"label": "A @ B", "live": False}])["A @ B"]
     assert [f["player"] for f in out["favorites"]] == ["P1"]
     assert out["best_ev"][0]["ev"] == 0.08
+
+
+def test_picks_split_solid_and_home_runs():
+    from app.pipeline import _picks
+    base = {"game": "A @ B", "live": False, "grade": "A", "side": "YES", "threshold": 10, "stat_label": "Points",
+            "team": "A", "opp": "B", "proj_mean": 14.0, "hit_l10": 0.8, "hit_season": 0.7, "ticker": "T"}
+    solid = {**base, "player": "P1", "player_id": "1", "price": 0.55, "fair_prob": 0.62, "ev": 0.05, "book_prob": 0.62, "model_prob": 0.64}
+    longshot = {**base, "player": "P2", "player_id": "2", "price": 0.12, "fair_prob": 0.15, "ev": 0.02, "book_prob": 0.15,
+                "model_prob": 0.16, "hit_l10": 0.1, "hit_season": 0.12, "threshold": 30}
+    out = _picks([solid, longshot], [], [{"label": "A @ B", "live": False}])["A @ B"]
+    assert [p["player"] for p in out["favorites"]] == ["P1"]
+    assert [p["player"] for p in out["home_runs"]] == ["P2"]
+    assert out["home_runs"][0]["win_prob"] == 0.15 and out["home_runs"][0]["payout"] == 8.3

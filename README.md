@@ -43,10 +43,13 @@ colours of any of the 30 NBA teams. Accent colours are checked for readable cont
 
 For each upcoming game, the **Our picks** tab lists:
 
-- **Favorite picks** (up to 3, one per player): positive EV after fees, grade A or B, the player expected to play,
-  and an edge that doesn't hinge on a teammate's status, ranked by EV plus how many separate signals agree:
-  DraftKings' price, our model, last-10 and season hit rates, the matchup, teammates out, and DraftKings line
-  movement. Each pick lists its reasons. Games where nothing qualifies say so: passing is a pick too.
+- **Solid picks** (up to 3, one per player): win at least 40% of the time (fair probability), EV above 0.5¢
+  after fees, and several separate signals agreeing: DraftKings' price, our model, last-10 and season hit rates,
+  the matchup, teammates out, and DraftKings line movement. Each pick lists its reasons.
+- **Home runs** (up to 3): long shots, 5–40% to hit, that are still priced below fair odds. Shows the chance
+  and the payout multiple; most lose, so stake small.
+- Both need grade A or B, the player expected to play, and an edge that doesn't hinge on a teammate's status.
+  Games where nothing qualifies say so: passing is a pick too.
 - **Best EV lines** (top 5): the highest-EV props and game lines in that game, whatever the signals say.
 
 The trend signals are there to explain and rank, not because they beat the price: in backtests, DraftKings' line

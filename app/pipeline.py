@@ -518,34 +518,54 @@ def _pick_reasons(o: dict) -> tuple[float, list[str]]:
     return score, why
 
 
+SOLID_MIN_P = 0.40          # "solid" picks win at least this often
+HOME_RUN_MIN_P = 0.05
+
+
+def _pick_entry(o: dict, sc: float, why: list) -> dict:
+    win_p = o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"]
+    return {"ticker": o["ticker"], "player": o["player"], "team": o["team"], "stat_label": o["stat_label"],
+            "threshold": o["threshold"], "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"],
+            "fair_prob": o["fair_prob"], "win_prob": round(win_p, 3), "payout": round(1 / o["price"], 1) if o["price"] else None,
+            "score": round(sc, 2), "reasons": why, "kalshi_url": o.get("kalshi_url")}
+
+
 def _picks(opps: list, game_opps: list, games_out: list) -> dict:
-    """Per game: our favourite props (positive EV, solid grade, several independent signals agreeing) and the
-    best-EV lines (props and game markets) regardless of signals."""
+    """Per game:
+    favorites  - solid picks: win >= 40% of the time, EV > 0.5c, several independent signals agreeing
+    home_runs  - long shots (5-40% to hit) that are still positive EV: lower odds, bigger payout
+    best_ev    - the highest-EV props and game lines regardless of signals
+    All picks need grade A/B, the player expected to play, and an edge that doesn't hinge on a teammate."""
     out = {}
     for g in games_out:
         if g["live"]:
             continue
         lab = g["label"]
         props = [o for o in opps if o["game"] == lab and not o["live"]]
-        fav, seen = [], set()
-        cands = []
+        solid, longs = [], []
         for o in props:
-            if o["ev"] <= 0.005 or o["grade"] == "C" or (o.get("depends") or {}).get("needs"):
+            if o["ev"] <= 0 or o["grade"] == "C" or (o.get("depends") or {}).get("needs"):
                 continue
             if o.get("status") and o["status"]["p_play"] < 0.9:
                 continue
+            win_p = o["fair_prob"] if o["side"] == "YES" else 1 - o["fair_prob"]
             sup, why = _pick_reasons(o)
-            cands.append((o["ev"] * 100 + 1.5 * sup, sup, why, o))
-        for sc, sup, why, o in sorted(cands, key=lambda x: -x[0]):
-            if o["player_id"] in seen or sup < 1.5:
-                continue
-            seen.add(o["player_id"])
-            fav.append({"ticker": o["ticker"], "player": o["player"], "team": o["team"], "stat_label": o["stat_label"],
-                        "threshold": o["threshold"], "side": o["side"], "price": o["price"], "ev": o["ev"],
-                        "grade": o["grade"], "fair_prob": o["fair_prob"], "score": round(sc, 2), "reasons": why,
-                        "kalshi_url": o.get("kalshi_url")})
-            if len(fav) == 3:
-                break
+            if win_p >= SOLID_MIN_P and o["ev"] > 0.005 and sup >= 1.5:
+                solid.append((o["ev"] * 100 + 1.5 * sup, sup, why, o))
+            elif HOME_RUN_MIN_P <= win_p < SOLID_MIN_P:
+                longs.append((o["ev"] * 100 + 0.75 * sup, sup, why, o))
+
+        def top(cands, n=3):
+            res, seen = [], set()
+            for sc, sup, why, o in sorted(cands, key=lambda x: -x[0]):
+                if o["player_id"] in seen:
+                    continue
+                seen.add(o["player_id"])
+                res.append(_pick_entry(o, sc, why))
+                if len(res) == n:
+                    break
+            return res
+
         lines = [{"kind": "prop", "ticker": o["ticker"], "label": f"{o['player']} {o['threshold']}+ {o['stat_label']}",
                   "side": o["side"], "price": o["price"], "ev": o["ev"], "grade": o["grade"], "kalshi_url": o.get("kalshi_url")}
                  for o in props if o["ev"] > 0]
@@ -553,7 +573,7 @@ def _picks(opps: list, game_opps: list, games_out: list) -> dict:
                    "ev": o["ev"], "grade": o.get("grade", "C"), "kalshi_url": o.get("kalshi_url")}
                   for o in game_opps if o.get("game") == lab and not o.get("live") and o["ev"] > 0]
         lines.sort(key=lambda x: -x["ev"])
-        out[lab] = {"favorites": fav, "best_ev": lines[:5]}
+        out[lab] = {"favorites": top(solid), "home_runs": top(longs), "best_ev": lines[:5]}
     return out
 
 
