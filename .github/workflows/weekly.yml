@@ -1,0 +1,54 @@
+# Weekly tune-up: refresh this season's game bundle and re-tune the model settings (see app/weekly.py).
+# Mondays 07:00 UTC = 2 AM Eastern (3 AM during daylight saving). Run it by hand from the Actions tab too.
+name: Weekly tune-up
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-tune
+  cancel-in-progress: false
+
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt pytest
+
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/nba-cache
+          key: nba-cache-${{ github.run_id }}
+          restore-keys: nba-cache-
+
+      - name: Tune
+        env:
+          CACHE_DIR: /tmp/nba-cache
+        run: python -m app.weekly
+
+      - name: Tests still pass with the new settings
+        run: python -m pytest -q
+
+      - name: Commit changes (Render redeploys on push)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/*.json data/history_2027.json.gz data/weekly_report.md
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "Weekly tune-up $(date -u +%Y-%m-%d)" -m "$(head -n 3 data/weekly_report.md | tail -n 1)"
+          git pull --rebase origin main
+          git push origin HEAD:main

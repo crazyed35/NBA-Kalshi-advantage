@@ -255,3 +255,11 @@ def test_game_picks_rules():
     assert any("DET on back-to-back" in r for r in day["solid"][0]["reasons"])
     assert game_pick_label({**deep, "side": "NO"}) == "Under 220.5 total points"
     assert game_pick_label({**no_model, "side": "YES"}) == "BOS wins"
+
+
+def test_weekly_steps_are_small():
+    from app.weekly import _grid_step, _step
+    assert _grid_step([0.0, 0.25, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], 0.9, 0.0) == 0.8      # one notch toward the candidate
+    assert _grid_step([0.5, 1.0], 1.0, 1.0) == 1.0
+    assert abs(_step(0.66, 0.30, 0.1) - 0.56) < 1e-9
+    assert abs(_step(0.66, 0.70, 0.1) - 0.70) < 1e-9

@@ -45,6 +45,16 @@ with a warning for same-game legs, which are linked) and the market's live chanc
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
 colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser. New visitors start on dark Winter with snow.
 
+## Weekly tune-up (self-tuning)
+
+A GitHub Action (`.github/workflows/weekly.yml`) runs `python -m app.weekly` every Monday at 07:00 UTC (2 AM
+Eastern). It refreshes this season's game bundle, then re-tunes the settings the backtests chose (`book.json`,
+`teammates.json`, `playtypes.json`, `dvp.json`, `situational.json`) on all but the most recent 20% of this
+season's games, and scores old vs new on those recent games. A new value is kept only if it predicts them better,
+and each can move only a small step per week. The tests must still pass, then it commits the changes plus
+`data/weekly_report.md` (what changed and why) and Render redeploys. Run it any time from the Actions tab
+("Run workflow"), or locally with `python -m app.weekly --dry-run`. Undo a week by reverting its commit.
+
 ## Fast loading
 
 - This season's finished games ship in `data/history_2027.json.gz`, so a cold start only fetches games since the
