@@ -11,6 +11,7 @@ import time
 import traceback
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -22,6 +23,7 @@ REFRESH_SECONDS = int(os.environ.get("REFRESH_SECONDS", 60))
 STATIC = os.path.join(os.path.dirname(__file__), "..", "static")
 
 app = FastAPI(title="NBA Kalshi Edge")
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)   # the board is ~2 MB of JSON; ~10x smaller
 _state = {"board": None, "error": None, "building": False, "last_ok": 0.0}
 _lock = asyncio.Lock()
 
@@ -123,6 +125,13 @@ async def market_status(tickers: str = ""):
 @app.get("/")
 async def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+@app.get("/sw.js")
+async def service_worker():
+    """Served from the root so it can cache the page itself (scope /)."""
+    return FileResponse(os.path.join(STATIC, "sw.js"), media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

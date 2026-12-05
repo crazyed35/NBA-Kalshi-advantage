@@ -43,7 +43,16 @@ with a warning for same-game legs, which are linked) and the market's live chanc
 ## Themes
 
 The 🎨 Theme button switches between Auto / Light / Dark, a Winter theme (with optional falling snow), and the
-colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser.
+colours of any of the 30 NBA teams. Accent colours are checked for readable contrast. Saved per browser. New visitors start on dark Winter with snow.
+
+## Fast loading
+
+- This season's finished games ship in `data/history_2027.json.gz`, so a cold start only fetches games since the
+  bundle (first board in ~10s instead of ~40s). Refresh it now and then with `python -m app.rebundle` and commit.
+- The board JSON is gzip-compressed (~2.2 MB → ~0.3 MB).
+- A service worker (`static/sw.js`) caches the page, and the browser keeps the last board, so a return visit opens
+  in about a second even while the free Render server is waking up. The status line says "Saved copy from …"
+  until fresh odds arrive.
 
 ## Our picks
 

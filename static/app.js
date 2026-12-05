@@ -33,23 +33,49 @@ const timeShort = (iso) => { try { return new Date(iso).toLocaleString([], { wee
 const $ = (id) => document.getElementById(id);
 
 /* ---------- data ---------- */
+/* The last board is kept in this browser (Cache Storage), so a return visit draws instantly from it while the
+   free server wakes up and fresh odds load. It's clearly marked as a saved copy until the live board arrives. */
+const SNAP = { cache: "board-snapshot-v1", url: "/__board_snapshot", maxAge: 18 * 3600e3, saved: 0 };
+async function showSnapshot() {
+  try {
+    if (!("caches" in window) || S.board) return;
+    const hit = await (await caches.open(SNAP.cache)).match(SNAP.url);
+    if (!hit || S.board) return;
+    const j = await hit.json();
+    const age = Date.now() - Date.parse(j.generated_at);
+    if (!(age < SNAP.maxAge) || S.board) return;
+    S.board = j; S.snapshot = true;
+    $("status-text").textContent = `Saved copy from ${Math.max(1, Math.round(age / 60000))}m ago · getting fresh odds…`;
+    document.body.classList.add("is-snapshot");
+    fillDayFilter(); fillGameFilter(); render();
+  } catch {}
+}
+function saveSnapshot(j) {
+  if (!("caches" in window) || Date.now() - SNAP.saved < 5 * 60e3) return;
+  SNAP.saved = Date.now();
+  setTimeout(() => caches.open(SNAP.cache).then((c) => c.put(SNAP.url, new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json" } }))).catch(() => {}), 1500);
+}
+
 async function load() {
   try {
     const r = await fetch("/api/board", { cache: "no-store" });
     const j = await r.json();
     if (j.status === "building") {
-      $("status-text").textContent = j.error ? "Error: " + j.error : "Building first board (≈30s)…";
-      setTimeout(load, 4000);
+      if (!S.snapshot) $("status-text").textContent = j.error ? "Error: " + j.error : "Server just woke up: loading today's odds (about 20s)…";
+      setTimeout(load, 3000);
       return;
     }
-    S.board = j;
+    S.board = j; S.snapshot = false;
+    document.body.classList.remove("is-snapshot");
+    saveSnapshot(j);
     const age = j.stale_seconds;
     $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
     fillDayFilter(); fillGameFilter();
     if (typeof PickLog !== "undefined") { PickLog.record(j); PickLog.check().then((c) => { if (c && (S.tab === "picks" || S.tab === "gamepicks")) render(); }); }
     render();
   } catch (e) {
-    $("status-text").textContent = "Can't reach server";
+    if (!S.snapshot) $("status-text").textContent = "Can't reach server";
+    else setTimeout(load, 5000);
   }
 }
 
@@ -916,5 +942,7 @@ window.addEventListener("themechange", () => render());
 try {
   const tb = localStorage.getItem("tab"); if (tb) document.querySelector(`.tab[data-tab="${tb}"]`)?.click();
 } catch {}
+showSnapshot();
 load();
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 setInterval(load, 30000);

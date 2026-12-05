@@ -43,16 +43,16 @@
     return c;
   };
 
+  const DEFAULT = { skin: "winter", mode: "dark", snow: true };
   function systemDark() { return matchMedia("(prefers-color-scheme: dark)").matches; }
   function load() {
     try {
-      const st = JSON.parse(localStorage.getItem("theme2") || "null");
-      if (st) return st;
-      const old = localStorage.getItem("theme");          // earlier light/dark toggle
-      return old ? { mode: old } : {};
-    } catch { return {}; }
+      // theme3: choices made since the site started defaulting to dark Winter with snow
+      const st = JSON.parse(localStorage.getItem("theme3") || "null");
+      return st || { ...DEFAULT };
+    } catch { return { ...DEFAULT }; }
   }
-  function save(st) { try { localStorage.setItem("theme2", JSON.stringify(st)); } catch {} }
+  function save(st) { try { localStorage.setItem("theme3", JSON.stringify(st)); } catch {} }
 
   function tokens(st) {
     const dark = st.mode === "dark" || (st.mode !== "light" && systemDark());
@@ -99,6 +99,7 @@
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) on = false;
     if (!on) { flakes?.remove(); flakes = null; return; }
     if (flakes) return;
+    if (!document.body) return;            // too early (script runs in <head>); DOMContentLoaded applies again
     flakes = document.createElement("div");
     flakes.className = "snow"; flakes.setAttribute("aria-hidden", "true");
     for (let i = 0; i < 40; i++) {

@@ -329,7 +329,11 @@ async def season_games(until: Optional[dt.date] = None, season: int = 2027) -> l
         if len(bundled) > 1000:          # complete season shipped with the app: no network needed
             return sorted(bundled, key=lambda g: g.tip)
     until = min(d for d in (until, end, dt.date.today()) if d)
-    dates = [start + dt.timedelta(days=i) for i in range((until - start).days)]
+    # games already shipped in data/history_<season>.json.gz don't need fetching again: start from the bundle's
+    # last day (re-checked in case a late game there wasn't final when the bundle was made)
+    have = [g for g in _parsed.values() if start <= g.date < until]
+    first = max((g.date for g in have), default=start)
+    dates = [first + dt.timedelta(days=i) for i in range((until - first).days)]
 
     async def ids_for(day: dt.date) -> list[str]:
         try:
@@ -341,8 +345,10 @@ async def season_games(until: Optional[dt.date] = None, season: int = 2027) -> l
                 if (e.get("season") or {}).get("type") == 2 and e["status"]["type"].get("completed")]
 
     ids = [i for lst in await asyncio.gather(*(ids_for(d) for d in dates)) for i in lst]
-    games = [g for g in await asyncio.gather(*(_game(i) for i in ids)) if g]
-    return sorted(games, key=lambda g: g.tip)
+    fetched = {g.id: g for g in await asyncio.gather(*(_game(i) for i in ids)) if g}
+    games = {g.id: g for g in have}
+    games.update(fetched)
+    return sorted(games.values(), key=lambda g: g.tip)
 
 
 # ----------------------------------------------------------------- situational features
