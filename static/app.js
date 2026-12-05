@@ -97,7 +97,11 @@ function fillDayFilter() {
   const keys = [...days.keys()].filter(Boolean).sort();
   sel.replaceChildren(el("option", { value: "", text: "All days" }),
     ...keys.map((k) => el("option", { value: k, text: `${dayLabel(k)} (${days.get(k)} game${days.get(k) === 1 ? "" : "s"})` })));
-  sel.value = days.has(cur) ? cur : "";
+  // until someone picks a day themselves, show just today's games (or the next day with games, if none today)
+  if (!S.dayChosen) {
+    const today = dayKey(new Date().toISOString());
+    sel.value = days.has(today) ? today : (keys.find((k) => k >= today) || "");
+  } else sel.value = days.has(cur) || cur === "" ? cur : "";
 }
 
 function fillGameFilter() {
@@ -836,7 +840,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
   try { localStorage.setItem("tab", S.tab); } catch {}
   render();
 }));
-$("f-day").addEventListener("change", () => { fillGameFilter(); render(); });
+$("f-day").addEventListener("change", () => { S.dayChosen = true; fillGameFilter(); render(); });
 ["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-side", "f-inj", "f-live"].forEach((id) => $(id).addEventListener("change", render));
 $("f-q").addEventListener("input", render);
 /* ---------- alert sign-up ---------- */
