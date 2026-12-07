@@ -1,18 +1,18 @@
 {
   "margin": {
-    "hca": 1.741,
-    "b2b_home": -1.578,
-    "b2b_away": 0.946,
-    "three_in_four_home": -0.893,
-    "three_in_four_away": 0.309,
-    "altitude": 0.734,
-    "road_trip_away": 0.057,
-    "injury": 0.46
+    "hca": 1.704,
+    "b2b_home": -1.515,
+    "b2b_away": 1.021,
+    "three_in_four_home": -0.78,
+    "three_in_four_away": 0.32,
+    "altitude": 0.663,
+    "road_trip_away": 0.043,
+    "injury": 0.449
   },
   "total": {
-    "b2b_any": -0.345,
-    "altitude": 1.775,
-    "injury_sum": 0.103,
+    "b2b_any": -0.256,
+    "altitude": 1.74,
+    "injury_sum": 0.117,
     "intercept": -3.238
   }
 }
