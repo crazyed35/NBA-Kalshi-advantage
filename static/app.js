@@ -601,10 +601,15 @@ function shotBadge(p) {
   return s ? el("span", { class: "shot " + s[2], title: `${pct(p)} to hit: about as likely as an NBA player making a ${s[1].toLowerCase()}` }, s[3] + " " + s[1]) : null;
 }
 
+// picks in tip-off order (same game: our order of preference)
+const chrono = (lst) => (lst || []).map((p, i) => [p, i])
+  .sort((a, b) => (Date.parse(a[0].game_time) || 0) - (Date.parse(b[0].game_time) || 0) || a[1] - b[1]).map((x) => x[0]);
+
 function pickList(lst, empty, hr, showGame) {
+  lst = chrono(lst);
   return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
-        el("div", { class: "pick-who" }, TOP_KEYS.has(`${p.ticker}|${p.side}`) ? el("span", { class: "trophy", title: "One of our top 3 picks of the night" }, "🏆 ") : null, el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` · ${p.game}` : ""}` })),
+        el("div", { class: "pick-who" }, TOP_KEYS.has(`${p.ticker}|${p.side}`) ? el("span", { class: "trophy", title: "One of our top 3 picks of the night" }, "🏆 ") : null, el("b", { text: p.player }), el("span", { class: "secondary", text: ` ${p.team}${showGame && p.game ? ` · ${p.game} · ${timeShort(p.game_time)}` : ""}` })),
         el("button", { class: "btn small", type: "button", onclick: () => { const o = findOpp(p.ticker, p.side); if (o) openProp(o); } }, "Details")),
       el("div", { class: "pick-bet" },
         el("span", { class: "side " + p.side, text: betText(p.side, p.threshold, p.stat_label) }),
@@ -643,7 +648,8 @@ function renderPicks() {
     TOP_KEYS = new Set([...Object.values(T.solid || {}), ...Object.values(T.hr || {})].flat()
       .filter((p) => Date.parse(p.game_time) > t0).map((p) => `${p.ticker}|${p.side}`));
   }
-  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game));
+  const games = (S.board.games || []).filter((g) => !g.live && (!f.day || dayKey(g.time) === f.day) && (!f.game || g.label === f.game))
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const cards = games.map((g) => {
     const pk = (S.board.picks || {})[g.label] || { favorites: [], best_ev: [] };
     const posted = S.board.opportunities.some((o) => o.game === g.label);
@@ -694,6 +700,7 @@ function renderPicks() {
 /* ---------- game picks: game lines only, solid on the left and deep shots on the right ---------- */
 const KIND_NAME = { winner: "Winner", spread: "Spread", total: "Total" };
 function gamePickList(lst, empty, hr) {
+  lst = chrono(lst);
   return lst.length ? el("ol", { class: "picks" }, lst.map((p) => el("li", null,
       el("div", { class: "pick-head" },
         el("div", { class: "pick-who" }, el("b", { text: p.game }), el("span", { class: "secondary", text: ` · ${KIND_NAME[p.kind] || p.kind} · ${timeShort(p.game_time)}` })),

@@ -422,3 +422,4 @@ td .primary { font-weight: 650; }
 #view-bets td:nth-child(4) > span { white-space: nowrap; }
 .pick-meta { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
 .is-snapshot #status-text { color: var(--warn); font-weight: 600; }
+ol.picks { list-style: disc; }  /* listed in tip-off order, not ranked */
