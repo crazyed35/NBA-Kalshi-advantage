@@ -423,3 +423,16 @@ td .primary { font-weight: 650; }
 .pick-meta { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
 .is-snapshot #status-text { color: var(--warn); font-weight: 600; }
 ol.picks { list-style: disc; }  /* listed in tip-off order, not ranked */
+/* injuries: let long "impact" notes wrap instead of widening the page on phones */
+.inj-grid > * { min-width: 0; }
+.inj-team td { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .inj-team th, .inj-team td { padding-left: 6px; padding-right: 6px; } }
+@media (max-width: 640px) {
+  .inj-team table, .inj-team tbody { display: block; width: 100%; }
+  .inj-team thead { display: none; }
+  .inj-team tr { display: grid; grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); align-items: start; }
+  .inj-team td { display: block; border: 0; padding: 0 !important; min-width: 0; }
+  .inj-team td:nth-child(4) { display: none; }
+  .inj-team td:nth-child(5) { grid-column: 1 / -1; margin-top: 4px; }
+  .inj-team tr:last-child { border-bottom: 0; }
+}

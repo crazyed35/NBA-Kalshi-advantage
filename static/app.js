@@ -98,9 +98,13 @@ function fillDayFilter() {
   sel.replaceChildren(el("option", { value: "", text: "All days" }),
     ...keys.map((k) => el("option", { value: k, text: `${dayLabel(k)} (${days.get(k)} game${days.get(k) === 1 ? "" : "s"})` })));
   // until someone picks a day themselves, show just today's games (or the next day with games, if none today)
+  // the earliest day that still has a game you'd see: one that hasn't started, or a live one when
+  // "Show live" is ticked (so after midnight the games still in progress aren't skipped)
   if (!S.dayChosen) {
+    const live = $("f-live").checked;
+    const open = (S.board.games || []).filter((g) => !g.live || live).map((g) => dayKey(g.time)).filter((k) => days.has(k)).sort();
     const today = dayKey(new Date().toISOString());
-    sel.value = days.has(today) ? today : (keys.find((k) => k >= today) || "");
+    sel.value = open[0] || (days.has(today) ? today : (keys.find((k) => k >= today) || ""));
   } else sel.value = days.has(cur) || cur === "" ? cur : "";
 }
 
@@ -272,14 +276,14 @@ function renderArbs() {
     { label: "Locked profit", num: true, render: (r) => el("span", { class: "pos", text: cents(r.locked_profit) }) },
   ];
   const mono = S.board.monotonic_violations || [];
-  $("view-arbs").replaceChildren(
+  $("view-arbs").replaceChildren(...[
     el("p", { class: "secondary", text: "A lock pays at least $1 in every outcome for less than $1 after fees: YES on a lower line plus NO on a higher line of the same ladder (pays $2 if the result lands between them), or YES on both teams to win. Check order-book depth before trading; these close fast." }),
     arbs.length ? table(cols, arbs, null, null) : el("div", { class: "table-wrap empty", text: "No locked arbitrage right now." }),
     mono.length ? el("h3", { text: `Ladder pricing out of order (${mono.length})` }) : null,
     mono.length ? table([
       { label: "Player", render: (r) => r.player }, { label: "Market", render: (r) => STAT_LABEL[r.stat] },
       { label: "Lower line YES ask", num: true, render: (r) => price(r.low_yes_ask) }, { label: "Higher line YES bid", num: true, render: (r) => price(r.high_yes_bid) },
-    ], mono, null, null) : null);
+    ], mono, null, null) : null].filter(Boolean));
   $("summary").replaceChildren();
 }
 
@@ -849,6 +853,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 }));
 $("f-day").addEventListener("change", () => { S.dayChosen = true; fillGameFilter(); render(); });
 ["f-game", "f-stat", "f-kind", "f-ev", "f-grade", "f-side", "f-inj", "f-live"].forEach((id) => $(id).addEventListener("change", render));
+$("f-live").addEventListener("change", () => { if (!S.dayChosen) { fillDayFilter(); fillGameFilter(); render(); } });
 $("f-q").addEventListener("input", render);
 /* ---------- alert sign-up ---------- */
 function loadQR() {
