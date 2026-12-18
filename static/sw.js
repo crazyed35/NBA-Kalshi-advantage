@@ -1,7 +1,7 @@
 /* Offline-first shell: the page, styles and scripts come from the network when the server answers quickly, and
    from this browser's cache when it doesn't (the free server can take ~30-60s to wake up). Data (/api) always
    goes to the network; the page shows its saved board copy meanwhile. */
-const SHELL = "shell-v2";
+const SHELL = "shell-v3";
 const FILES = ["/", "/static/styles.css", "/static/themes.js", "/static/app.js", "/static/bets.js", "/static/picklog.js"];
 const WAIT_MS = 1500;
 let slowUntil = 0;           // once the server looks asleep, serve the rest of the page from cache right away

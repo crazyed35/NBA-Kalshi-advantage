@@ -5,14 +5,17 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 import logging
 import os
+import threading
 import time
 import traceback
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import alerts
@@ -20,19 +23,54 @@ from .pipeline import build_board
 
 log = logging.getLogger("edge")
 REFRESH_SECONDS = int(os.environ.get("REFRESH_SECONDS", 60))
+IDLE_REFRESH_SECONDS = int(os.environ.get("IDLE_REFRESH_SECONDS", 300))   # nobody has looked for 10 minutes
 STATIC = os.path.join(os.path.dirname(__file__), "..", "static")
 
 app = FastAPI(title="NBA Kalshi Edge")
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)   # the board is ~2 MB of JSON; ~10x smaller
-_state = {"board": None, "error": None, "building": False, "last_ok": 0.0}
+_state = {"board": None, "error": None, "building": False, "last_ok": 0.0, "last_view": 0.0,
+          "body": None, "gz": None, "etag": None}
 _lock = asyncio.Lock()
+
+# The board is built on its own thread with its own event loop. Building is CPU-heavy, and on a small host
+# (Render's free plan gets a fraction of one CPU) doing it on the web server's loop froze every request,
+# including Render's health checks, for many seconds at a time.
+_worker = {"loop": None}
+
+
+def _worker_loop() -> asyncio.AbstractEventLoop:
+    if _worker["loop"] is None:
+        loop = asyncio.new_event_loop()
+        threading.Thread(target=loop.run_forever, name="board-builder", daemon=True).start()
+        _worker["loop"] = loop
+    return _worker["loop"]
+
+
+def _encode(obj) -> str:
+    """json.dumps in small pieces. One big dumps holds Python's lock for the whole ~2 MB board, freezing the
+    web server's thread meanwhile; item by item, it gets a turn every few milliseconds."""
+    if isinstance(obj, dict):
+        return "{" + ",".join(json.dumps(str(k)) + ":" + _encode(v) for k, v in obj.items()) + "}"
+    if isinstance(obj, list) and len(obj) > 20:
+        return "[" + ",".join(json.dumps(x, separators=(",", ":")) for x in obj) + "]"
+    return json.dumps(obj, separators=(",", ":"))
+
+
+async def _build_and_encode():
+    """Runs on the worker loop: build the board, then serialise + gzip it once for every viewer."""
+    b = await build_board()
+    body = _encode(b).encode()
+    z = gzip.compress(body, compresslevel=6)     # zlib lets other threads run while it compresses
+    return b, body, z
 
 
 async def _refresh() -> None:
     async with _lock:
         _state["building"] = True
         try:
-            _state["board"] = await build_board()
+            fut = asyncio.run_coroutine_threadsafe(_build_and_encode(), _worker_loop())
+            board_, body, gz = await asyncio.wrap_future(fut)
+            _state.update(board=board_, body=body, gz=gz, etag=f'"{int(time.time() * 1000):x}"')
             _state["error"] = None
             _state["last_ok"] = time.time()
             n = await alerts.notify(_state["board"])
@@ -48,7 +86,9 @@ async def _refresh() -> None:
 async def _loop() -> None:
     while True:
         await _refresh()
-        await asyncio.sleep(REFRESH_SECONDS)
+        # refresh every minute while someone is looking; every 5 minutes otherwise (saves the small CPU)
+        idle = time.time() - _state["last_view"] > 600
+        await asyncio.sleep(IDLE_REFRESH_SECONDS if idle else REFRESH_SECONDS)
 
 
 @app.on_event("startup")
@@ -57,11 +97,20 @@ async def _startup() -> None:
 
 
 @app.get("/api/board")
-async def board():
+async def board(request: Request):
+    """The pre-encoded board. Live status (age, refreshing, last error) travels in X- headers so the big body
+    is built once per refresh, and a browser that already has this version gets a 304 with no body."""
+    _state["last_view"] = time.time()
     if _state["board"] is None:
         return JSONResponse({"status": "building", "error": _state["error"]}, status_code=202)
-    return {"status": "ok", "stale_seconds": round(time.time() - _state["last_ok"]), "building": _state["building"],
-            "error": _state["error"], **_state["board"]}
+    hdr = {"X-Stale-Seconds": str(round(time.time() - _state["last_ok"])), "X-Building": "1" if _state["building"] else "0",
+           "X-Error": (_state["error"] or "")[:200].encode("ascii", "replace").decode(), "ETag": _state["etag"],
+           "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == _state["etag"]:
+        return Response(status_code=304, headers=hdr)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(_state["gz"], media_type="application/json", headers={**hdr, "Content-Encoding": "gzip"})
+    return Response(_state["body"], media_type="application/json", headers=hdr)
 
 
 @app.post("/api/refresh")
@@ -124,6 +173,7 @@ async def market_status(tickers: str = ""):
 
 @app.get("/")
 async def index():
+    _state["last_view"] = time.time()
     return FileResponse(os.path.join(STATIC, "index.html"))
 
 

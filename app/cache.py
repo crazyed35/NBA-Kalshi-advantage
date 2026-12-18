@@ -6,6 +6,7 @@ Only small responses are also kept in memory (and at most MEM_ENTRIES of them), 
 import hashlib
 import json
 import os
+import threading
 import time
 from collections import OrderedDict
 from typing import Any, Optional
@@ -16,6 +17,7 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 MEM_MAX_BYTES = 64_000
 MEM_ENTRIES = 1500
 _mem: "OrderedDict[str, tuple[float, Any]]" = OrderedDict()
+_lock = threading.Lock()      # the board builds on a worker thread while the web server also reads the cache
 
 
 def _path(key: str) -> str:
@@ -23,18 +25,20 @@ def _path(key: str) -> str:
 
 
 def _remember(key: str, ts: float, val: Any) -> None:
-    _mem[key] = (ts, val)
-    _mem.move_to_end(key)
-    while len(_mem) > MEM_ENTRIES:
-        _mem.popitem(last=False)
+    with _lock:
+        _mem[key] = (ts, val)
+        _mem.move_to_end(key)
+        while len(_mem) > MEM_ENTRIES:
+            _mem.popitem(last=False)
 
 
 def get(key: str, ttl: float) -> Optional[Any]:
     now = time.time()
-    hit = _mem.get(key)
-    if hit and now - hit[0] < ttl:
-        _mem.move_to_end(key)
-        return hit[1]
+    with _lock:
+        hit = _mem.get(key)
+        if hit and now - hit[0] < ttl:
+            _mem.move_to_end(key)
+            return hit[1]
     p = _path(key)
     try:
         st = os.stat(p)
@@ -52,8 +56,11 @@ def get(key: str, ttl: float) -> Optional[Any]:
 def put(key: str, val: Any, size: int = 0) -> None:
     if size <= MEM_MAX_BYTES:
         _remember(key, time.time(), val)
+    path = _path(key)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
     try:
-        with open(_path(key), "w") as fh:
+        with open(tmp, "w") as fh:
             json.dump(val, fh)
+        os.replace(tmp, path)          # atomic: a reader never sees a half-written file
     except OSError:
         pass

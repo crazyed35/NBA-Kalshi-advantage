@@ -56,20 +56,31 @@ function saveSnapshot(j) {
   setTimeout(() => caches.open(SNAP.cache).then((c) => c.put(SNAP.url, new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json" } }))).catch(() => {}), 1500);
 }
 
+function statusLine(age, building, error) {
+  $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${S.board.market_count} prop markets` + (building ? " · refreshing…" : "") + (error ? " · last refresh failed" : "");
+}
+
 async function load() {
   try {
-    const r = await fetch("/api/board", { cache: "no-store" });
-    const j = await r.json();
-    if (j.status === "building") {
+    // "no-cache" = revalidate: if the board hasn't changed since our copy, the server answers 304 with no body
+    const r = await fetch("/api/board", { cache: "no-cache" });
+    if (r.status === 202) {
+      const j = await r.json();
       if (!S.snapshot) $("status-text").textContent = j.error ? "Error: " + j.error : "Server just woke up: loading today's odds (about 20s)…";
       setTimeout(load, 3000);
       return;
     }
-    S.board = j; S.snapshot = false;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const age = +(r.headers.get("X-Stale-Seconds") || 0), building = r.headers.get("X-Building") === "1", error = r.headers.get("X-Error") || null;
+    const etag = r.headers.get("ETag");
+    if (S.board && !S.snapshot && etag && etag === S.etag) { statusLine(age, building, error); return; }   // nothing new
+    const j = await r.json();
+    if (j.status === "building") { setTimeout(load, 3000); return; }       // older server version
+    Object.assign(j, { stale_seconds: j.stale_seconds ?? age, building: j.building ?? building, error: j.error ?? error });
+    S.board = j; S.snapshot = false; S.etag = etag;
     document.body.classList.remove("is-snapshot");
     saveSnapshot(j);
-    const age = j.stale_seconds;
-    $("status-text").textContent = `Updated ${age < 60 ? age + "s" : Math.round(age / 60) + "m"} ago · ${j.market_count} prop markets` + (j.building ? " · refreshing…" : "") + (j.error ? " · last refresh failed" : "");
+    statusLine(j.stale_seconds, j.building, j.error);
     fillDayFilter(); fillGameFilter();
     if (typeof PickLog !== "undefined") { PickLog.record(j); PickLog.check().then((c) => { if (c && (S.tab === "picks" || S.tab === "gamepicks")) render(); }); }
     render();

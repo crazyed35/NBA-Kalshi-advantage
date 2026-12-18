@@ -6,15 +6,22 @@ import httpx
 from . import cache
 from .config import HTTP_CONCURRENCY
 
-_sem = asyncio.Semaphore(HTTP_CONCURRENCY)
-_client: httpx.AsyncClient | None = None
+# One client and concurrency limiter per event loop: the board is built on a worker thread's own loop (so the
+# web server stays responsive), while the bet tracker's /api/markets runs on the server's loop.
+_per_loop: dict = {}
+
+
+def _for_loop():
+    loop = asyncio.get_running_loop()
+    st = _per_loop.get(loop)
+    if st is None:
+        st = _per_loop[loop] = (httpx.AsyncClient(timeout=25, headers={"Accept": "application/json"}),
+                                asyncio.Semaphore(HTTP_CONCURRENCY))
+    return st
 
 
 def client() -> httpx.AsyncClient:
-    global _client
-    if _client is None:
-        _client = httpx.AsyncClient(timeout=25, headers={"Accept": "application/json"})
-    return _client
+    return _for_loop()[0]
 
 
 async def get_json(url: str, params: dict | None = None, ttl: float = 60, store: bool = True) -> Any:
@@ -22,7 +29,7 @@ async def get_json(url: str, params: dict | None = None, ttl: float = 60, store:
     hit = cache.get(key, ttl) if store else None
     if hit is not None:
         return hit
-    async with _sem:
+    async with _for_loop()[1]:
         for attempt in range(3):
             try:
                 r = await client().get(url, params=params)
