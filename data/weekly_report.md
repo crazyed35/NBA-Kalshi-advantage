@@ -1,23 +1,22 @@
-# Weekly tune-up · 2026-12-14 09:25 UTC
+# Weekly tune-up · 2026-12-21 08:13 UTC
 
-**4 setting(s) changed.** A change is kept only if it predicted the most recent games better than the current setting, and each setting can move only a small step per week.
+**2 setting(s) changed.** A change is kept only if it predicted the most recent games better than the current setting, and each setting can move only a small step per week.
 
-- Season bundle: 370 finished games through 2026-12-13 (history_2027.json.gz)
+- Season bundle: 425 finished games through 2026-12-20 (history_2027.json.gz)
 
 ## DraftKings vs model
-- book.json: kept weight 0.9 (best on older games 0.9; recent-games Brier 0.14118 vs 0.14118 for 0.9)
+- book.json: DraftKings weight 0.9 → **0.8** (recent-games Brier 0.13840 → 0.13839)
 
 ## Teammate usage
-- teammates.json: pts usage share 0.634 → **0.629** (recent Brier 0.14507 → 0.14507)
-- teammates.json: reb usage share 0.653 → **0.634** (recent Brier 0.14196 → 0.14194)
+- teammates.json: reb usage share 0.634 → **0.627** (recent Brier 0.14408 → 0.14408)
 
 ## Play styles
-- playtypes.json: kept weight 1.0 (recent Brier 0.14430 vs 0.14430 for 1.0)
+- playtypes.json: kept weight 1.0 (recent Brier 0.14740 vs 0.14740 for 1.0)
 
 ## Defense vs position
-- dvp.json: kept team (1.0, 15.0) (recent Brier 0.14449 vs 0.14449 for (1.0, 15.0))
+- dvp.json: kept team (1.0, 15.0) (recent Brier 0.14663 vs 0.14663 for (1.0, 15.0))
 
 ## Rest / travel / injuries (game lines)
-- situational.json: margin effects updated (hca +1.70→+1.67, b2b_home -1.51→-1.45, b2b_away +1.02→+1.05, three_in_four_home -0.78→-0.70, three_in_four_away +0.32→+0.34, altitude +0.66→+0.65, road_trip_away +0.04→+0.03); recent RMSE 14.03 → 14.03
-- situational.json: total effects updated (b2b_any -0.26→-0.17, altitude +1.74→+1.72); recent RMSE 17.27 → 17.27
+- situational.json: kept margin effects (recent RMSE 14.01 vs 14.01)
+- situational.json: kept total effects (recent RMSE 16.76 vs 16.77)
 
